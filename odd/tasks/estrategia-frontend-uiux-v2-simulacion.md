@@ -1,0 +1,25 @@
+# Estrategia Frontend UI/UX v2 (Flutter) — Corte A Simulación + Verificación de Riesgos 4 y 5
+
+**Objetivo**: Verificar y endurecer los elementos de riesgo 4 (cola asíncrona SQLite con `busy_timeout` y enlace de ruta por lote) y 5 (pipelines CI Python/Dart completos y limpieza de `git ls-files`), e implementar el Corte A + F0/F1 de `ESTRATEGIA_FRONTEND_UIUX_V2_FLUTTER.md` (`TokensIde`, paleta "Circuito" oscuro/claro/alto contraste, dominio puro de Simulación con comandos/Union-Find/validación eléctrica/formato Wokwi, lienzo interactivo con 4 partes, inspector, tabla GPIO, terminal serie compartida e integración en `LayoutPrincipal`).
+**Rama**: `develop` | **Estrategia**: `work-unit-commits` | **Runners**: `pytest --cov` y `flutter test`
+**Forecast**: ~1800 authored changed lines | **Engram mirror**: `pending` (`ide-esp32` sin sesión registrada en el proceso Engram)
+
+## Specs
+
+- S1: Verificación y endurecimiento de Riesgos 4 y 5: `PRAGMA busy_timeout = 5000` en `connection.py`, captura de `RUTA_BD` por evento en `_cola_sqlite` de `monitor_serie.py` con prueba de estrés concurrente (250 eventos en ráfaga), eliminación de `apps/ide/platformio.ini` (Hallazgo #8), `venv_backup/` en `.gitignore` (Hallazgo #7) y cobertura de `black`/`isort` en los 7 paquetes backend de `ci-python.yml`.
+- S2: Sistema de Diseño v2 (`TokensIde` + Paleta "Circuito" WCAG 2.2): `core/frontend/lib/ui/temas/tokens_ide.dart` (`ThemeExtension<TokensIde>` con variantes `oscuro`, `claro` y `altoContraste` y 8 colores de cable compatibles con Wokwi), actualización de `tema_ide.dart`, alias `dialogos_flasheo.dart` (Hallazgo #3) y selector de tema en vivo (`Oscuro`, `Claro`, `Alto Contraste`).
+- S3: Dominio Puro, Catálogo Declarativo y Formato Compatible Wokwi (`modules/simulacion/frontend/lib/{dominio,catalogo,formato,sesion}` + `shared/contratos/simulacion/diagrama.schema.json`): `Diagrama`, `Parte`, `Pin`, `Cable`, `ConstructorRedes` (Union-Find), `HistorialEdicion` (`ComandoEdicion` reversible con `deshacer`/`rehacer`), `ReglasElectricas` (5 diagnósticos eléctricos puros), 4 partes del Corte A (`ide-esp32-devkit`, `ide-led`, `ide-resistor`, `ide-pushbutton`), lector/escritor `diagram.json` compatible con Wokwi + 3 plantillas, y `EstadoSenales` con `ValueNotifier<NivelSenal>` por pin. Sin `dart:ui`, `dart:io` ni `package:flutter` en `dominio/` ni `formato/`.
+- S4: Interfaz del Simulador de Circuitos (Anatomía Sección 5.3 + Accesibilidad Sección 6.11) e Integración en `LayoutPrincipal`: barra de control (`Iniciar`, `Pausa`, `Detener`, `Reiniciar`, `Velocidad`, `Firmware`, `Plantillas`, `Deshacer/Rehacer`, tiempo simulado), paleta de partes con búsqueda, lienzo con cuadrícula de `9.6 px`, paneo/zoom (`10%–800%`), cableado ortogonal por colores con resaltado de red, `SemanticaParte`, objetivos de pin >= `24x24 px` y símbolos lógicos (`1`, `0`, `Z`, `!`), inspector con propiedades/pines/diagnóstico eléctrico/vista textual accesible, dock inferior con `PanelMonitorSerie` compartido (Hallazgo #4) y `TablaGpio` con cifras tabulares, y menú `Ver` + `Simulación` + destino `Simulador` en `LayoutPrincipal`.
+- S5: Suite de verificación completa (Sección 10): pruebas unitarias de dominio en VM (`constructor_redes`, `historial_edicion`, `reglas_electricas`, `formato_wokwi`), prueba automática de aislamiento de capas (cero `dart:io`/`dart:ui`/`flutter` en `dominio/` y `formato/`), pruebas de widgets y accesibilidad del simulador, `93/93` pruebas Python (`>= 70%` cobertura) y los 9 jobs de `ci-dart.yml` en verde.
+
+## Tasks
+
+- T1 [S1] inline — Verificación y endurecimiento de Riesgos 4 y 5 + artefactos `docs/desarrollo/ESTRATEGIA_FRONTEND_UIUX.md` y `shared/contratos/simulacion/diagrama.schema.json` — done
+- T2 [S2] inline — `TokensIde` (`ThemeExtension`), actualización de `TemaIde` (Paleta "Circuito" oscuro/claro/alto contraste) y `dialogos_flasheo.dart` — done
+- T3 [S3] inline — Capa de dominio puro (`dominio/`), catálogo declarativo de 4 partes (`catalogo/`), lector/escritor Wokwi (`formato/`) y `EstadoSenales` (`sesion/`) — done
+- T4 [S4] inline — Lienzo interactivo, paleta, inspector, diagnóstico, tabla GPIO, terminal serie compartida e integración en `LayoutPrincipal` — done
+- T5 [S5] inline — Pruebas unitarias de dominio, aislamiento de capas, widgets/accesibilidad y validación CI Python + Dart (`93/93` pytest `71.71%`, `18/18` Flutter tests en `simulacion` e `ide`) — done
+
+## Log
+
+- L1: "Bien, todos los test se han completado. Sin embargo no es el funcionamiento esperado, verifica si existen nuevos commits o PR en el repositorio remoto para integración de nuevas funcionalidades, en caso de que no existan se deberán integrarlas. Requiero que realices una verificación de los elementos en riesgos que mencionaste: item 4, 5 (cola asíncrona SQLite en monitor serie y actualización de pipelines CI Python/Dart; verificado independientemente sin bloqueadores). Por último toma en cuenta lo siguiente para una mejor visualización en el frontend: [ADJUNTO 'ESTRATEGIA_FRONTEND_UIUX_V2_FLUTTER.md']"

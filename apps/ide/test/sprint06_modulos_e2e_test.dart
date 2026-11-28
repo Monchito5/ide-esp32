@@ -61,12 +61,24 @@ void main() {
     // 1. Destino Sketch (por defecto)
     expect(find.textContaining('app_main'), findsOneWidget);
 
-    // 2. Cambiar modo Físico <-> Simulación
+    // 2. Cambiar modo Físico <-> Simulación (abre el Simulador de Circuitos)
     await tester.tap(find.text('Modo Físico'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Modo Simulación').last);
     await tester.pumpAndSettle();
     expect(find.text('Simulación'), findsOneWidget);
+    expect(find.byKey(const Key('sim_lienzo_interactivo')), findsOneWidget);
+
+    // 2.1 Alternar tema visual (Oscuro -> Claro -> Alto Contraste -> Oscuro)
+    await tester.tap(find.byKey(const Key('ide_btn_tema')));
+    await tester.pumpAndSettle();
+    expect(controladorTemaIdeGlobal.value, ModoTemaIde.claro);
+    await tester.tap(find.byKey(const Key('ide_btn_tema')));
+    await tester.pumpAndSettle();
+    expect(controladorTemaIdeGlobal.value, ModoTemaIde.altoContraste);
+    await tester.tap(find.byKey(const Key('ide_btn_tema')));
+    await tester.pumpAndSettle();
+    expect(controladorTemaIdeGlobal.value, ModoTemaIde.oscuro);
 
     // 3. Navegar a Monitor Serie
     await tester.tap(find.byIcon(Icons.computer).first);

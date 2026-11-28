@@ -1,333 +1,1648 @@
 // Archivo: modules/simulacion/frontend/lib/ui/screens/simulacion_screen.dart
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:ide_core/ide_core.dart';
 
 import '../../api_simulacion.dart';
-import '../../widgets/simulation_controls.dart';
-import '../../widgets/simulation_terminal.dart';
-import '../../widgets/virtual_components.dart';
+import '../../catalogo/catalogo_partes.dart';
+import '../../dominio/comandos/historial_edicion.dart';
+import '../../dominio/constructor_redes.dart';
+import '../../dominio/diagrama.dart';
+import '../../dominio/validacion/reglas_electricas.dart';
+import '../../formato/formato_wokwi.dart';
+import '../../sesion/estado_senales.dart';
+import '../lienzo/lienzo_circuito.dart';
 
-/// Pantalla principal del modulo Simulacion.
-/// Permite crear, administrar y monitorear sesiones de simulacion ESP32.
+enum HerramientaLienzo {
+  seleccionar,
+  cable,
+  mano,
+}
+
+enum EstadoEjecucionSimulador {
+  sinFirmware,
+  listo,
+  ejecutando,
+  pausado,
+  detenido,
+}
+
+/// Pantalla principal del Simulador de Circuitos ESP32 (Corte A / F1 — Secciones 5 y 6).
 class SimulacionScreen extends StatefulWidget {
-  const SimulacionScreen({super.key, required this.api});
+  const SimulacionScreen({
+    super.key,
+    required this.api,
+    this.diagramaInicial,
+    this.apiBaseUrl = 'http://127.0.0.1:8765/api/v1',
+  });
 
   final ApiSimulacion api;
+  final Diagrama? diagramaInicial;
+  final String apiBaseUrl;
 
   @override
   State<SimulacionScreen> createState() => _SimulacionScreenState();
 }
 
 class _SimulacionScreenState extends State<SimulacionScreen> {
-  List<Map<String, dynamic>> _sesiones = [];
-  String? _sesionSeleccionada;
-  bool _cargando = false;
-  String _mensaje = '';
+  static const List<String> _coloresCable = <String>[
+    'green',
+    'red',
+    'blue',
+    'yellow',
+    'orange',
+    'purple',
+    'black',
+    'white',
+  ];
+
+  late Diagrama _diagrama;
+  final HistorialEdicion _historial = HistorialEdicion();
+  final EstadoSenales _estadoSenales = EstadoSenales();
+  final TransformationController _vistaCtrl = TransformationController();
+  final TextEditingController _buscarParteCtrl = TextEditingController();
+
+  HerramientaLienzo _herramienta = HerramientaLienzo.seleccionar;
+  EstadoEjecucionSimulador _estadoEjecucion = EstadoEjecucionSimulador.listo;
+  String? _idParteSeleccionada;
+  String? _idCableSeleccionado;
+  String? _pinOrigenCable;
+  String _colorCableActivo = 'green';
+  double _zoom = 1.0;
+  final bool _ajustarCuadricula = true;
+
+  bool _mostrarPaleta = true;
+  bool _mostrarInspector = true;
+  bool _mostrarDockInferior = true;
+  int _tabInspector = 0;
+  int _tabDockInferior = 0;
+
+  double _tiempoSimuladoSeg = 0.0;
+  Timer? _timerRelojSimulacion;
+  int _contadorIdParte = 10;
+  int _contadorIdCable = 20;
+
+  // Estado dinamico de pines MCU y pulsadores
+  final Map<String, NivelSenal> _pinesMcuActivos = <String, NivelSenal>{
+    'esp:GPIO2': NivelSenal.bajo,
+    'esp:GPIO4': NivelSenal.bajo,
+    'esp:GPIO5': NivelSenal.bajo,
+    'esp:GPIO12': NivelSenal.bajo,
+    'esp:GPIO13': NivelSenal.bajo,
+  };
+  final Set<String> _pulsadoresPresionados = <String>{};
+  final List<String> _registroEventos = <String>[
+    'Simulador de circuitos ESP32 inicializado (formato compatible Wokwi diagram.json).',
+  ];
+
+  double _dragStartLeft = 0.0;
+  double _dragStartTop = 0.0;
+  bool _arrastrando = false;
 
   @override
   void initState() {
     super.initState();
-    _cargarSesiones();
+    _diagrama = widget.diagramaInicial ?? PlantillasCircuito.parpadeoLed();
+    _estadoEjecucion = _diagrama.firmware.trim().isEmpty
+        ? EstadoEjecucionSimulador.sinFirmware
+        : EstadoEjecucionSimulador.listo;
+    _recalcularSenales();
   }
 
-  Future<void> _cargarSesiones() async {
-    setState(() => _cargando = true);
-    try {
-      final r = await widget.api.listarSesiones();
-      if (r.ok) {
-        setState(() => _sesiones = r.data ?? []);
-      } else {
-        setState(() => _mensaje = 'Error: ${r.error}');
+  @override
+  void dispose() {
+    _timerRelojSimulacion?.cancel();
+    _estadoSenales.dispose();
+    _vistaCtrl.dispose();
+    _buscarParteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _registrarLog(String msg) {
+    setState(() {
+      _registroEventos.add(
+        '[t=${_tiempoSimuladoSeg.toStringAsFixed(1)}s] $msg',
+      );
+      if (_registroEventos.length > 300) {
+        _registroEventos.removeAt(0);
       }
-    } catch (e) {
-      setState(() => _mensaje = 'Error: $e');
-    } finally {
-      setState(() => _cargando = false);
+    });
+  }
+
+  void _aplicarComando(ComandoEdicion cmd, {String? log}) {
+    setState(() {
+      _diagrama = _historial.ejecutar(cmd, _diagrama);
+    });
+    _recalcularSenales();
+    if (log != null) _registrarLog(log);
+  }
+
+  void _deshacer() {
+    if (!_historial.puedeDeshacer) return;
+    setState(() {
+      _diagrama = _historial.deshacer(_diagrama);
+    });
+    _recalcularSenales();
+    _registrarLog('Deshacer aplicado.');
+  }
+
+  void _rehacer() {
+    if (!_historial.puedeRehacer) return;
+    setState(() {
+      _diagrama = _historial.rehacer(_diagrama);
+    });
+    _recalcularSenales();
+    _registrarLog('Rehacer aplicado.');
+  }
+
+  void _recalcularSenales() {
+    _estadoSenales.propagarDesdeDiagrama(
+      diagrama: _diagrama,
+      pinesMcuActivos: _pinesMcuActivos,
+      pulsadoresPresionados: _pulsadoresPresionados,
+    );
+  }
+
+  void _iniciarSimulacion() {
+    if (_diagrama.firmware.trim().isEmpty) return;
+    _timerRelojSimulacion?.cancel();
+    setState(() {
+      _estadoEjecucion = EstadoEjecucionSimulador.ejecutando;
+      _pinesMcuActivos['esp:GPIO2'] = NivelSenal.alto;
+    });
+    _recalcularSenales();
+    _registrarLog(
+      'Simulación iniciada con firmware "${_diagrama.firmware}" (${_diagrama.velocidad}x).',
+    );
+
+    // Sincronizar sesion en backend de forma no bloqueante
+    unawaited(
+      widget.api.crearSesion(<String, dynamic>{
+        'chip': 'ESP32-S3',
+        'motor': 'esp_emulator',
+        'nombre': 'Circuito-Activo',
+      }),
+    );
+
+    _timerRelojSimulacion =
+        Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (!mounted || _estadoEjecucion != EstadoEjecucionSimulador.ejecutando) {
+        return;
+      }
+      setState(() {
+        _tiempoSimuladoSeg += 0.5 * _diagrama.velocidad;
+        final actual = _pinesMcuActivos['esp:GPIO2'] ?? NivelSenal.bajo;
+        _pinesMcuActivos['esp:GPIO2'] =
+            actual == NivelSenal.alto ? NivelSenal.bajo : NivelSenal.alto;
+      });
+      _recalcularSenales();
+    });
+  }
+
+  void _pausarSimulacion() {
+    _timerRelojSimulacion?.cancel();
+    setState(() => _estadoEjecucion = EstadoEjecucionSimulador.pausado);
+    _registrarLog('Simulación en pausa.');
+  }
+
+  void _detenerSimulacion() {
+    _timerRelojSimulacion?.cancel();
+    setState(() {
+      _estadoEjecucion = _diagrama.firmware.trim().isEmpty
+          ? EstadoEjecucionSimulador.sinFirmware
+          : EstadoEjecucionSimulador.detenido;
+      _tiempoSimuladoSeg = 0.0;
+      _pinesMcuActivos.updateAll((_, __) => NivelSenal.bajo);
+      _pulsadoresPresionados.clear();
+    });
+    _estadoSenales.reiniciarTodo();
+    _registrarLog('Simulación detenida.');
+  }
+
+  void _reiniciarSimulacion() {
+    _detenerSimulacion();
+    _iniciarSimulacion();
+  }
+
+  void _cargarPlantilla(Diagrama plantilla, String nombre) {
+    _detenerSimulacion();
+    _historial.limpiar();
+    setState(() {
+      _diagrama = plantilla;
+      _idParteSeleccionada = null;
+      _idCableSeleccionado = null;
+      _pinOrigenCable = null;
+      _estadoEjecucion = plantilla.firmware.trim().isEmpty
+          ? EstadoEjecucionSimulador.sinFirmware
+          : EstadoEjecucionSimulador.listo;
+    });
+    _recalcularSenales();
+    _registrarLog('Plantilla cargada: $nombre.');
+  }
+
+  void _agregarParteDesdeCatalogo(DefinicionParte def) {
+    _contadorIdParte++;
+    final prefijo = def.tipo.replaceFirst('ide-', '').split('-').first;
+    final nuevoId = '$prefijo$_contadorIdParte';
+    final attrsIniciales = <String, String>{
+      for (final a in def.atributos) a.clave: a.valorPredeterminado,
+    };
+    final offset = (_diagrama.partes.length % 5) * 28.8;
+    final nuevaParte = Parte(
+      id: nuevoId,
+      tipo: def.tipo,
+      left: ajustarACuadricula(144.0 + offset),
+      top: ajustarACuadricula(67.2 + offset),
+      attrs: attrsIniciales,
+    );
+    _aplicarComando(
+      ComandoAgregarParte(nuevaParte),
+      log: 'Parte agregada: ${def.nombre} ($nuevoId).',
+    );
+    setState(() => _idParteSeleccionada = nuevoId);
+  }
+
+  void _rotarSeleccionada() {
+    final id = _idParteSeleccionada;
+    if (id == null) return;
+    final parte = _diagrama.buscarParte(id);
+    if (parte == null) return;
+    final nuevoGiro = (parte.rotate + 90) % 360;
+    _aplicarComando(
+      ComandoRotarParte(
+        idParte: id,
+        rotacionAnterior: parte.rotate,
+        rotacionNueva: nuevoGiro,
+      ),
+      log: 'Parte $id rotada a $nuevoGiro°.',
+    );
+  }
+
+  void _eliminarSeleccion() {
+    final idParte = _idParteSeleccionada;
+    if (idParte != null) {
+      final parte = _diagrama.buscarParte(idParte);
+      if (parte != null) {
+        final cablesAsociados =
+            _diagrama.cables.where((c) => c.conectaParte(idParte)).toList();
+        _aplicarComando(
+          ComandoEliminarParte(
+            parteEliminada: parte,
+            cablesEliminados: cablesAsociados,
+          ),
+          log:
+              'Parte $idParte eliminada (${cablesAsociados.length} cable(s) retirados).',
+        );
+        setState(() => _idParteSeleccionada = null);
+        return;
+      }
+    }
+    final idCable = _idCableSeleccionado;
+    if (idCable != null) {
+      final cable = _diagrama.buscarCable(idCable);
+      if (cable != null) {
+        _aplicarComando(
+          ComandoEliminarCable(cable),
+          log: 'Cable $idCable (${cable.desde} -> ${cable.hasta}) eliminado.',
+        );
+        setState(() => _idCableSeleccionado = null);
+      }
     }
   }
 
-  void _crearSesion() {
-    _mostrarDialogoCrearSesion();
+  void _manejarToquePin(String endpoint) {
+    if (_pinOrigenCable == null) {
+      setState(() {
+        _pinOrigenCable = endpoint;
+        _herramienta = HerramientaLienzo.cable;
+      });
+      _registrarLog('Origen de cable seleccionado: $endpoint.');
+      return;
+    }
+    if (_pinOrigenCable == endpoint) {
+      setState(() => _pinOrigenCable = null);
+      return;
+    }
+    _contadorIdCable++;
+    final nuevoCable = Cable(
+      id: 'w$_contadorIdCable',
+      desde: _pinOrigenCable!,
+      hasta: endpoint,
+      color: _colorCableActivo,
+    );
+    final origen = _pinOrigenCable!;
+    setState(() => _pinOrigenCable = null);
+    _aplicarComando(
+      ComandoConectarCable(nuevoCable),
+      log: 'Cable conectado: $origen -> $endpoint ($_colorCableActivo).',
+    );
   }
 
-  void _mostrarDialogoCrearSesion() {
-    String chipSeleccionado = 'ESP32-S3';
-    String motorSeleccionado = 'esp_emulator';
-    String nombreSesion = '';
+  void _ajustarZoom(double nuevoZoom) {
+    final z = nuevoZoom.clamp(0.25, 4.0);
+    setState(() {
+      _zoom = z;
+      _vistaCtrl.value = Matrix4.identity()..scale(z);
+    });
+  }
 
-    showDialog(
+  Future<void> _mostrarDialogoWokwiJson() async {
+    final jsonInicial =
+        FormatoDiagramaWokwi.aJsonString(_diagrama, usarTiposWokwi: true);
+    final ctrl = TextEditingController(text: jsonInicial);
+    String? errorImportacion;
+
+    await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Nueva Sesion de Simulacion'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              decoration: const InputDecoration(labelText: 'Nombre'),
-              onChanged: (v) => nombreSesion = v,
-            ),
-            const SizedBox(height: 8),
-            DropdownButton<String>(
-              value: chipSeleccionado,
-              items: const [
-                DropdownMenuItem(value: 'ESP32-S3', child: Text('ESP32-S3')),
-                DropdownMenuItem(value: 'ESP32', child: Text('ESP32')),
-                DropdownMenuItem(value: 'ESP32-C3', child: Text('ESP32-C3')),
-              ],
-              onChanged: (v) => chipSeleccionado = v ?? 'ESP32-S3',
-            ),
-            const SizedBox(height: 8),
-            DropdownButton<String>(
-              value: motorSeleccionado,
-              items: const [
-                DropdownMenuItem(
-                  value: 'esp_emulator',
-                  child: Text('ESP Emulator'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('Proyecto diagram.json (Compatible con Wokwi)'),
+          content: SizedBox(
+            width: 560,
+            height: 340,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Puedes copiar este diagram.json para Wokwi o pegar un proyecto externo para importarlo:',
+                  style: TextStyle(fontSize: 12),
                 ),
-                DropdownMenuItem(value: 'qemu', child: Text('QEMU')),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: TextField(
+                    controller: ctrl,
+                    maxLines: null,
+                    expands: true,
+                    style: TemaIde.estiloTabular(fontSize: 12),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                if (errorImportacion != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    errorImportacion!,
+                    style: TextStyle(
+                      color: TokensIde.of(ctx).error,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
               ],
-              onChanged: (v) => motorSeleccionado = v ?? 'esp_emulator',
+            ),
+          ),
+          actions: [
+            TextButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: ctrl.text));
+                Navigator.of(ctx).pop();
+              },
+              icon: const Icon(Icons.copy, size: 16),
+              label: const Text('Copiar JSON'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                try {
+                  final importado =
+                      FormatoDiagramaWokwi.desdeJsonString(ctrl.text);
+                  Navigator.of(ctx).pop();
+                  _cargarPlantilla(importado, 'diagram.json importado');
+                } catch (e) {
+                  setModalState(() {
+                    errorImportacion =
+                        'JSON inválido: verifique la estructura de parts y connections ($e)';
+                  });
+                }
+              },
+              icon: const Icon(Icons.file_upload, size: 16),
+              label: const Text('Importar Circuito'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cerrar'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            child: const Text('Cancelar'),
-            onPressed: () => Navigator.of(context).pop(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
+    final diagnosticos = ValidadorElectrico.evaluar(_diagrama);
+    final redes = ConstructorRedes.desdeDiagrama(_diagrama);
+    final enEjecucion = _estadoEjecucion == EstadoEjecucionSimulador.ejecutando;
+    final sinFirmware = _diagrama.firmware.trim().isEmpty;
+
+    final Set<String> redSeleccionada = <String>{};
+    if (_idParteSeleccionada != null) {
+      for (final red in redes) {
+        if (red.any((ep) => ep.startsWith('$_idParteSeleccionada:'))) {
+          redSeleccionada.addAll(red);
+        }
+      }
+    }
+    final Set<String> pinesCorto = <String>{
+      for (final d in diagnosticos)
+        if (d.codigo == 'CORTOCIRCUITO_VCC_GND') ...d.pinesImplicados,
+    };
+
+    return Focus(
+      autofocus: false,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.keyV) {
+          setState(() => _herramienta = HerramientaLienzo.seleccionar);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.keyW) {
+          setState(() => _herramienta = HerramientaLienzo.cable);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.keyH) {
+          setState(() => _herramienta = HerramientaLienzo.mano);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.keyR && !enEjecucion) {
+          _rotarSeleccionada();
+          return KeyEventResult.handled;
+        }
+        if ((key == LogicalKeyboardKey.delete ||
+                key == LogicalKeyboardKey.backspace) &&
+            !enEjecucion) {
+          _eliminarSeleccion();
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.escape) {
+          setState(() {
+            _pinOrigenCable = null;
+            _idParteSeleccionada = null;
+            _idCableSeleccionado = null;
+          });
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Container(
+        color: tokens.fondo,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _construirBarraControlSuperior(
+              tokens: tokens,
+              enEjecucion: enEjecucion,
+              sinFirmware: sinFirmware,
+              totalDiagnosticos: diagnosticos.length,
+            ),
+            Divider(height: 1, color: tokens.bordeControl.withOpacity(0.4)),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final mostrarInspectorFijo =
+                      _mostrarInspector && constraints.maxWidth >= 900;
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_mostrarPaleta)
+                        SizedBox(
+                          width: 210,
+                          child: _construirPaletaPartes(tokens),
+                        ),
+                      if (_mostrarPaleta)
+                        VerticalDivider(
+                          width: 1,
+                          color: tokens.bordeControl.withOpacity(0.4),
+                        ),
+                      Expanded(
+                        child: _construirAreaLienzo(
+                          tokens: tokens,
+                          enEjecucion: enEjecucion,
+                          redSeleccionada: redSeleccionada,
+                          pinesCorto: pinesCorto,
+                        ),
+                      ),
+                      if (mostrarInspectorFijo)
+                        VerticalDivider(
+                          width: 1,
+                          color: tokens.bordeControl.withOpacity(0.4),
+                        ),
+                      if (mostrarInspectorFijo)
+                        SizedBox(
+                          width: 270,
+                          child: _construirPanelInspector(
+                            tokens: tokens,
+                            diagnosticos: diagnosticos,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            if (_mostrarDockInferior) ...[
+              Divider(height: 1, color: tokens.bordeControl.withOpacity(0.4)),
+              SizedBox(
+                height: 185,
+                child: _construirDockInferior(
+                  tokens: tokens,
+                  diagnosticos: diagnosticos,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _construirBarraControlSuperior({
+    required TokensIde tokens,
+    required bool enEjecucion,
+    required bool sinFirmware,
+    required int totalDiagnosticos,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      color: tokens.superficie,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Tooltip(
+            message: sinFirmware
+                ? 'Falta firmware: compile en Sketch o elija un archivo'
+                : 'Iniciar simulación (F5)',
+            child: FilledButton.icon(
+              key: const Key('sim_btn_iniciar'),
+              onPressed:
+                  (sinFirmware || enEjecucion) ? null : _iniciarSimulacion,
+              style: FilledButton.styleFrom(
+                backgroundColor: tokens.exito,
+                foregroundColor: const Color(0xFF06222E),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.play_arrow, size: 16),
+              label: const Text('Iniciar', style: TextStyle(fontSize: 12)),
+            ),
           ),
-          ElevatedButton(
-            child: const Text('Crear'),
-            onPressed: () async {
-              Navigator.of(context).pop();
-              final r = await widget.api.crearSesion({
-                'chip': chipSeleccionado,
-                'motor': motorSeleccionado,
-                'nombre': nombreSesion.isEmpty
-                    ? 'Sesion $chipSeleccionado'
-                    : nombreSesion,
+          OutlinedButton.icon(
+            key: const Key('sim_btn_pausa'),
+            onPressed: enEjecucion ? _pausarSimulacion : null,
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.pause, size: 15),
+            label: const Text('Pausa', style: TextStyle(fontSize: 12)),
+          ),
+          OutlinedButton.icon(
+            key: const Key('sim_btn_detener'),
+            onPressed:
+                (_estadoEjecucion == EstadoEjecucionSimulador.ejecutando ||
+                        _estadoEjecucion == EstadoEjecucionSimulador.pausado)
+                    ? _detenerSimulacion
+                    : null,
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.stop, size: 15),
+            label: const Text('Detener', style: TextStyle(fontSize: 12)),
+          ),
+          IconButton(
+            tooltip: 'Reiniciar simulación (Ctrl+F5)',
+            visualDensity: VisualDensity.compact,
+            onPressed: sinFirmware ? null : _reiniciarSimulacion,
+            icon: const Icon(Icons.restart_alt, size: 18),
+          ),
+          DropdownButton<String>(
+            key: const Key('sim_dropdown_firmware'),
+            value: <String>[
+              'blink_esp32s3.bin',
+              'button_led_esp32s3.bin',
+              'pwm_fade_esp32s3.bin',
+              '',
+            ].contains(_diagrama.firmware)
+                ? _diagrama.firmware
+                : 'blink_esp32s3.bin',
+            isDense: true,
+            dropdownColor: tokens.superficieElevada,
+            style: TextStyle(color: tokens.textoPrimario, fontSize: 12),
+            items: const [
+              DropdownMenuItem(
+                value: 'blink_esp32s3.bin',
+                child: Text('Firmware: blink_esp32s3.bin'),
+              ),
+              DropdownMenuItem(
+                value: 'button_led_esp32s3.bin',
+                child: Text('Firmware: button_led_esp32s3.bin'),
+              ),
+              DropdownMenuItem(
+                value: 'pwm_fade_esp32s3.bin',
+                child: Text('Firmware: pwm_fade_esp32s3.bin'),
+              ),
+              DropdownMenuItem(
+                value: '',
+                child: Text('Firmware: (Sin firmware)'),
+              ),
+            ],
+            onChanged: (val) {
+              if (val == null) return;
+              setState(() {
+                _diagrama = _diagrama.copyWith(firmware: val);
+                if (val.isEmpty) {
+                  _detenerSimulacion();
+                  _estadoEjecucion = EstadoEjecucionSimulador.sinFirmware;
+                } else if (_estadoEjecucion ==
+                    EstadoEjecucionSimulador.sinFirmware) {
+                  _estadoEjecucion = EstadoEjecucionSimulador.listo;
+                }
               });
-              if (r.ok) {
-                _cargarSesiones();
-                setState(() => _sesionSeleccionada = r.data?['sesion_id']);
-              } else {
-                setState(() => _mensaje = 'Error: ${r.error}');
+            },
+          ),
+          PopupMenuButton<String>(
+            key: const Key('sim_menu_plantillas'),
+            tooltip: 'Cargar plantilla de circuito',
+            onSelected: (opcion) {
+              if (opcion == 'blink') {
+                _cargarPlantilla(
+                  PlantillasCircuito.parpadeoLed(),
+                  'Parpadeo de LED',
+                );
+              } else if (opcion == 'boton') {
+                _cargarPlantilla(
+                  PlantillasCircuito.botonYLed(),
+                  'Botón y LED',
+                );
+              } else if (opcion == 'pwm') {
+                _cargarPlantilla(
+                  PlantillasCircuito.salidaPwm(),
+                  'Salida PWM',
+                );
+              } else if (opcion == 'vacio') {
+                _cargarPlantilla(
+                  const Diagrama(partes: <Parte>[], cables: <Cable>[]),
+                  'Circuito vacío',
+                );
               }
             },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'blink',
+                child: Text('Plantilla: Parpadeo de LED'),
+              ),
+              PopupMenuItem(
+                value: 'boton',
+                child: Text('Plantilla: Botón y LED'),
+              ),
+              PopupMenuItem(
+                value: 'pwm',
+                child: Text('Plantilla: Salida PWM'),
+              ),
+              PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'vacio',
+                child: Text('Circuito vacío'),
+              ),
+            ],
+            child: Chip(
+              avatar: Icon(Icons.schema, size: 15, color: tokens.primario),
+              label: const Text('Plantillas', style: TextStyle(fontSize: 11)),
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+          OutlinedButton.icon(
+            key: const Key('sim_btn_wokwi_json'),
+            onPressed: _mostrarDialogoWokwiJson,
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.code, size: 15),
+            label: const Text('diagram.json', style: TextStyle(fontSize: 12)),
+          ),
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: enEjecucion
+                    ? tokens.exito.withOpacity(0.18)
+                    : (sinFirmware
+                        ? tokens.advertencia.withOpacity(0.18)
+                        : tokens.superficieElevada),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: enEjecucion
+                      ? tokens.exito
+                      : (sinFirmware
+                          ? tokens.advertencia
+                          : tokens.bordeControl),
+                ),
+              ),
+              child: Text(
+                enEjecucion
+                    ? 'SIMULANDO · t=${_tiempoSimuladoSeg.toStringAsFixed(1)}s'
+                    : (sinFirmware
+                        ? 'Falta firmware: compile en Sketch o elija un archivo'
+                        : 'MODO EDICIÓN · ${_diagrama.partes.length} partes, ${_diagrama.cables.length} cables'),
+                style: TemaIde.estiloTabular(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: enEjecucion
+                      ? tokens.exito
+                      : (sinFirmware
+                          ? tokens.advertencia
+                          : tokens.textoPrimario),
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: _mostrarPaleta ? 'Ocultar Partes' : 'Mostrar Partes',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => setState(() => _mostrarPaleta = !_mostrarPaleta),
+            icon: Icon(
+              Icons.view_sidebar_outlined,
+              size: 18,
+              color: _mostrarPaleta ? tokens.primario : tokens.textoSecundario,
+            ),
+          ),
+          IconButton(
+            tooltip:
+                _mostrarInspector ? 'Ocultar Inspector' : 'Mostrar Inspector',
+            visualDensity: VisualDensity.compact,
+            onPressed: () =>
+                setState(() => _mostrarInspector = !_mostrarInspector),
+            icon: Icon(
+              Icons.tune,
+              size: 18,
+              color:
+                  _mostrarInspector ? tokens.primario : tokens.textoSecundario,
+            ),
+          ),
+          IconButton(
+            tooltip: _mostrarDockInferior
+                ? 'Ocultar Dock Inferior'
+                : 'Mostrar Dock Inferior',
+            visualDensity: VisualDensity.compact,
+            onPressed: () =>
+                setState(() => _mostrarDockInferior = !_mostrarDockInferior),
+            icon: Icon(
+              Icons.dock_outlined,
+              size: 18,
+              color: _mostrarDockInferior
+                  ? tokens.primario
+                  : tokens.textoSecundario,
+            ),
           ),
         ],
       ),
     );
   }
 
-  void _iniciarSesion(String sesionId) async {
-    final r = await widget.api.iniciarSesion(sesionId);
-    if (!r.ok) {
-      setState(() => _mensaje = 'Error: ${r.error}');
-    } else {
-      _cargarSesiones();
-    }
-  }
+  Widget _construirPaletaPartes(TokensIde tokens) {
+    final filtro = _buscarParteCtrl.text.trim().toLowerCase();
+    final partesCatalogo = CatalogoPartes.todas.where((p) {
+      if (filtro.isEmpty) return true;
+      return p.nombre.toLowerCase().contains(filtro) ||
+          p.tipo.toLowerCase().contains(filtro);
+    }).toList();
 
-  Future<void> _detenerSesion(String sesionId) async {
-    final r = await widget.api.detenerSesion(sesionId);
-    if (!r.ok) {
-      setState(() => _mensaje = 'Error: ${r.error}');
-    } else {
-      _cargarSesiones();
-    }
-  }
-
-  void _reiniciarSesion(String sesionId) async {
-    final r = await widget.api.reiniciarSesion(sesionId);
-    if (!r.ok) {
-      setState(() => _mensaje = 'Error: ${r.error}');
-    } else {
-      _cargarSesiones();
-    }
-  }
-
-  void _eliminarSesion(String sesionId) async {
-    await _detenerSesion(sesionId);
-    if (_sesionSeleccionada == sesionId) {
-      setState(() => _sesionSeleccionada = null);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
+    return Container(
+      color: tokens.superficie,
+      padding: const EdgeInsets.all(8),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.sim_card, color: Color(0xFF1B3A5C), size: 28),
-              const SizedBox(width: 8),
-              const Text(
-                'Simulacion ESP32',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1B3A5C),
-                ),
-              ),
-            ],
+          Text(
+            'PARTES (CORTE A)',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: tokens.textoSecundario,
+            ),
           ),
-          const SizedBox(height: 16),
-          if (_mensaje.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.all(8),
-              color: Colors.red.shade50,
-              child: Text(
-                _mensaje,
-                style: const TextStyle(color: Colors.red, fontSize: 12),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 32,
+            child: TextField(
+              key: const Key('sim_buscar_parte_input'),
+              controller: _buscarParteCtrl,
+              onChanged: (_) => setState(() {}),
+              style: TextStyle(fontSize: 12, color: tokens.textoPrimario),
+              decoration: const InputDecoration(
+                hintText: 'Buscar parte...',
+                prefixIcon: Icon(Icons.search, size: 15),
               ),
             ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              ElevatedButton.icon(
-                icon: const Icon(Icons.add),
-                label: const Text('Nueva Sesion'),
-                onPressed: _crearSesion,
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'Modo: Simulacion Virtual',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-              ),
-              const Spacer(),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.refresh),
-                label: const Text('Refrescar'),
-                onPressed: _cargarSesiones,
-              ),
-            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           Expanded(
-            child: _cargando
-                ? const Center(child: CircularProgressIndicator())
-                : _sesiones.isEmpty
-                    ? Center(
-                        child: Column(
+            child: ListView(
+              children: [
+                for (final def in partesCatalogo)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    child: ListTile(
+                      key: Key('paleta_agregar_${def.tipo}'),
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      leading: Icon(
+                        def.tipo.contains('esp32')
+                            ? Icons.developer_board
+                            : (def.tipo.contains('led')
+                                ? Icons.lightbulb_outline
+                                : (def.tipo.contains('resistor')
+                                    ? Icons.linear_scale
+                                    : Icons.touch_app)),
+                        color: tokens.primario,
+                        size: 18,
+                      ),
+                      title: Text(
+                        def.nombre,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textoPrimario,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${def.pines.length} pines',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textoSecundario,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.add_circle_outline,
+                        size: 17,
+                        color: tokens.secundario,
+                      ),
+                      onTap: () => _agregarParteDesdeCatalogo(def),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _construirAreaLienzo({
+    required TokensIde tokens,
+    required bool enEjecucion,
+    required Set<String> redSeleccionada,
+    required Set<String> pinesCorto,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Barra de herramientas del lienzo
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          color: tokens.superficieElevada,
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ChoiceChip(
+                label: const Text('Seleccionar (V)',
+                    style: TextStyle(fontSize: 11)),
+                selected: _herramienta == HerramientaLienzo.seleccionar,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(
+                  () => _herramienta = HerramientaLienzo.seleccionar,
+                ),
+              ),
+              ChoiceChip(
+                label: const Text('Cable (W)', style: TextStyle(fontSize: 11)),
+                selected: _herramienta == HerramientaLienzo.cable,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) =>
+                    setState(() => _herramienta = HerramientaLienzo.cable),
+              ),
+              ChoiceChip(
+                label: const Text('Mano (H)', style: TextStyle(fontSize: 11)),
+                selected: _herramienta == HerramientaLienzo.mano,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) =>
+                    setState(() => _herramienta = HerramientaLienzo.mano),
+              ),
+              IconButton(
+                key: const Key('sim_btn_deshacer'),
+                tooltip: 'Deshacer (Ctrl+Z)',
+                visualDensity: VisualDensity.compact,
+                onPressed: _historial.puedeDeshacer ? _deshacer : null,
+                icon: const Icon(Icons.undo, size: 17),
+              ),
+              IconButton(
+                key: const Key('sim_btn_rehacer'),
+                tooltip: 'Rehacer (Ctrl+Y)',
+                visualDensity: VisualDensity.compact,
+                onPressed: _historial.puedeRehacer ? _rehacer : null,
+                icon: const Icon(Icons.redo, size: 17),
+              ),
+              IconButton(
+                key: const Key('sim_btn_rotar'),
+                tooltip: 'Rotar 90° (R)',
+                visualDensity: VisualDensity.compact,
+                onPressed: (!enEjecucion && _idParteSeleccionada != null)
+                    ? _rotarSeleccionada
+                    : null,
+                icon: const Icon(Icons.rotate_right, size: 17),
+              ),
+              IconButton(
+                key: const Key('sim_btn_eliminar'),
+                tooltip: 'Eliminar selección (Supr)',
+                visualDensity: VisualDensity.compact,
+                onPressed: (!enEjecucion &&
+                        (_idParteSeleccionada != null ||
+                            _idCableSeleccionado != null))
+                    ? _eliminarSeleccion
+                    : null,
+                icon: Icon(Icons.delete_outline, size: 17, color: tokens.error),
+              ),
+              DropdownButton<String>(
+                value: _colorCableActivo,
+                isDense: true,
+                dropdownColor: tokens.superficieElevada,
+                items: _coloresCable
+                    .map(
+                      (c) => DropdownMenuItem<String>(
+                        value: c,
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              Icons.device_unknown,
-                              size: 64,
-                              color: Colors.grey,
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: tokens.colorCable(c),
+                                shape: BoxShape.circle,
+                              ),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(width: 5),
                             Text(
-                              'No hay sesiones de simulacion',
-                              style: TextStyle(color: Colors.grey.shade600),
-                            ),
-                            const SizedBox(height: 8),
-                            ElevatedButton.icon(
-                              icon: const Icon(Icons.add),
-                              label: const Text('Crear Primera Sesion'),
-                              onPressed: _crearSesion,
+                              'Cable: $c',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: tokens.textoPrimario,
+                              ),
                             ),
                           ],
                         ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _colorCableActivo = v);
+                },
+              ),
+              IconButton(
+                tooltip: 'Alejar (-)',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _ajustarZoom(_zoom - 0.2),
+                icon: const Icon(Icons.zoom_out, size: 17),
+              ),
+              Text(
+                '${(_zoom * 100).round()}%',
+                style: TemaIde.estiloTabular(
+                  fontSize: 11,
+                  color: tokens.textoPrimario,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Acercar (+)',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _ajustarZoom(_zoom + 0.2),
+                icon: const Icon(Icons.zoom_in, size: 17),
+              ),
+              TextButton(
+                onPressed: () => _ajustarZoom(1.0),
+                child: const Text('Ajustar', style: TextStyle(fontSize: 11)),
+              ),
+            ],
+          ),
+        ),
+        // Lienzo interactivo con capas
+        Expanded(
+          child: Stack(
+            children: [
+              InteractiveViewer(
+                key: const Key('sim_lienzo_interactivo'),
+                transformationController: _vistaCtrl,
+                panEnabled: _herramienta == HerramientaLienzo.mano,
+                minScale: 0.25,
+                maxScale: 4.0,
+                boundaryMargin: const EdgeInsets.all(200),
+                child: SizedBox(
+                  width: 1200,
+                  height: 720,
+                  child: Stack(
+                    children: [
+                      // Capa 1: Fondo y cuadricula de 9.6 px
+                      Positioned.fill(
+                        child: CustomPaint(
+                          key: const Key('sim_lienzo_cuadricula'),
+                          painter: PintorCuadriculaCircuito(
+                            colorLienzo: tokens.lienzo,
+                            colorCuadricula: tokens.cuadricula,
+                          ),
+                        ),
+                      ),
+                      // Capa 3: Cables ortogonales
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            key: const Key('sim_lienzo_cables'),
+                            painter: PintorCablesCircuito(
+                              diagrama: _diagrama,
+                              tokens: tokens,
+                              idCableSeleccionado: _idCableSeleccionado,
+                              redResaltada: redSeleccionada,
+                              pinesEnCorto: pinesCorto,
+                            ),
+                          ),
+                        ),
+                      ),
+                      // Capa 2 y 5: Partes con RepaintBoundary y pines reactivos
+                      for (final parte in _diagrama.partes)
+                        Positioned(
+                          left: parte.left,
+                          top: parte.top,
+                          child: WidgetParteCircuito(
+                            key: Key('parte_widget_${parte.id}'),
+                            parte: parte,
+                            definicion: CatalogoPartes.obtener(parte.tipo),
+                            seleccionada: _idParteSeleccionada == parte.id,
+                            enSimulacion: enEjecucion,
+                            estadoSenales: _estadoSenales,
+                            pulsadorPresionado:
+                                _pulsadoresPresionados.contains(parte.id),
+                            pinOrigenCable: _pinOrigenCable,
+                            alSeleccionarParte: () {
+                              setState(() {
+                                _idParteSeleccionada = parte.id;
+                                _idCableSeleccionado = null;
+                              });
+                            },
+                            alMoverParte: (dx, dy, finalizado) {
+                              final actual = _diagrama.buscarParte(parte.id);
+                              if (actual == null) return;
+                              if (!_arrastrando) {
+                                _arrastrando = true;
+                                _dragStartLeft = actual.left;
+                                _dragStartTop = actual.top;
+                              }
+                              if (!finalizado) {
+                                final nuevoLeft =
+                                    (actual.left + dx).clamp(0.0, 1050.0);
+                                final nuevoTop =
+                                    (actual.top + dy).clamp(0.0, 620.0);
+                                setState(() {
+                                  _diagrama = _diagrama.copyWith(
+                                    partes: _diagrama.partes
+                                        .map(
+                                          (p) => p.id == parte.id
+                                              ? p.copyWith(
+                                                  left: nuevoLeft,
+                                                  top: nuevoTop,
+                                                )
+                                              : p,
+                                        )
+                                        .toList(),
+                                  );
+                                });
+                              } else {
+                                _arrastrando = false;
+                                final snapLeft = ajustarACuadricula(
+                                  actual.left,
+                                  activo: _ajustarCuadricula,
+                                );
+                                final snapTop = ajustarACuadricula(
+                                  actual.top,
+                                  activo: _ajustarCuadricula,
+                                );
+                                _aplicarComando(
+                                  ComandoMoverParte(
+                                    idParte: parte.id,
+                                    leftAnterior: _dragStartLeft,
+                                    topAnterior: _dragStartTop,
+                                    leftNuevo: snapLeft,
+                                    topNuevo: snapTop,
+                                  ),
+                                );
+                              }
+                            },
+                            alTocarPin: _manejarToquePin,
+                            alAlternarPulsador: () {
+                              setState(() {
+                                if (_pulsadoresPresionados.contains(parte.id)) {
+                                  _pulsadoresPresionados.remove(parte.id);
+                                } else {
+                                  _pulsadoresPresionados.add(parte.id);
+                                }
+                              });
+                              _recalcularSenales();
+                              _registrarLog(
+                                'Pulsador ${parte.id}: ${_pulsadoresPresionados.contains(parte.id) ? "PRESIONADO (1)" : "LIBERADO (0)"}',
+                              );
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              // Estado vacio guiado (Seccion 6.15)
+              if (_diagrama.partes.isEmpty)
+                Center(
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.schema, size: 36, color: tokens.primario),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Arrastre una placa desde la lista de partes o empiece con una plantilla',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.textoPrimario,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              FilledButton.tonal(
+                                onPressed: () => _cargarPlantilla(
+                                  PlantillasCircuito.parpadeoLed(),
+                                  'Parpadeo de LED',
+                                ),
+                                child: const Text('Parpadeo de LED'),
+                              ),
+                              FilledButton.tonal(
+                                onPressed: () => _cargarPlantilla(
+                                  PlantillasCircuito.botonYLed(),
+                                  'Botón y LED',
+                                ),
+                                child: const Text('Botón y LED'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _construirPanelInspector({
+    required TokensIde tokens,
+    required List<DiagnosticoElectrico> diagnosticos,
+  }) {
+    final parteSeleccionada = _idParteSeleccionada != null
+        ? _diagrama.buscarParte(_idParteSeleccionada!)
+        : null;
+    final def = parteSeleccionada != null
+        ? CatalogoPartes.obtener(parteSeleccionada.tipo)
+        : null;
+
+    return Container(
+      color: tokens.superficie,
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              ChoiceChip(
+                label:
+                    const Text('Propiedades', style: TextStyle(fontSize: 11)),
+                selected: _tabInspector == 0,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _tabInspector = 0),
+              ),
+              ChoiceChip(
+                key: const Key('sim_tab_diagnostico'),
+                label: Text(
+                  'Diagnóstico (${diagnosticos.length})',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                selected: _tabInspector == 1,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _tabInspector = 1),
+              ),
+              ChoiceChip(
+                key: const Key('sim_tab_vista_textual'),
+                label:
+                    const Text('Texto (A11y)', style: TextStyle(fontSize: 11)),
+                selected: _tabInspector == 2,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _tabInspector = 2),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: _tabInspector == 0
+                ? _construirTabPropiedades(tokens, parteSeleccionada, def)
+                : (_tabInspector == 1
+                    ? _construirTabDiagnostico(tokens, diagnosticos)
+                    : _construirTabVistaTextualAccesible(tokens)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _construirTabPropiedades(
+    TokensIde tokens,
+    Parte? parte,
+    DefinicionParte? def,
+  ) {
+    if (parte == null || def == null) {
+      return Center(
+        child: Text(
+          'Seleccione una parte en el lienzo para editar sus propiedades y ver sus pines.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, color: tokens.textoSecundario),
+        ),
+      );
+    }
+
+    return ListView(
+      children: [
+        Text(
+          '${def.nombre} (${parte.id})',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            color: tokens.textoPrimario,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Posición: (${parte.left.toStringAsFixed(1)}, ${parte.top.toStringAsFixed(1)}) · Giro: ${parte.rotate}°',
+          style: TemaIde.estiloTabular(
+            fontSize: 11,
+            color: tokens.textoSecundario,
+          ),
+        ),
+        const SizedBox(height: 10),
+        for (final attr in def.atributos)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: attr.tipo == TipoAtributo.enumerado
+                ? DropdownButtonFormField<String>(
+                    value: attr.opciones.contains(parte.attrs[attr.clave])
+                        ? parte.attrs[attr.clave]
+                        : attr.valorPredeterminado,
+                    isExpanded: true,
+                    decoration: InputDecoration(labelText: attr.etiqueta),
+                    items: attr.opciones
+                        .map(
+                          (op) => DropdownMenuItem<String>(
+                            value: op,
+                            child:
+                                Text(op, style: const TextStyle(fontSize: 12)),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (nuevo) {
+                      if (nuevo == null) return;
+                      _aplicarComando(
+                        ComandoActualizarAtributoParte(
+                          idParte: parte.id,
+                          clave: attr.clave,
+                          valorAnterior: parte.attrs[attr.clave],
+                          valorNuevo: nuevo,
+                        ),
+                        log:
+                            'Atributo ${attr.clave} de ${parte.id} cambiado a "$nuevo".',
+                      );
+                    },
+                  )
+                : TextFormField(
+                    initialValue:
+                        parte.attrs[attr.clave] ?? attr.valorPredeterminado,
+                    decoration: InputDecoration(labelText: attr.etiqueta),
+                    onFieldSubmitted: (nuevo) {
+                      _aplicarComando(
+                        ComandoActualizarAtributoParte(
+                          idParte: parte.id,
+                          clave: attr.clave,
+                          valorAnterior: parte.attrs[attr.clave],
+                          valorNuevo: nuevo,
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        const Divider(),
+        Text(
+          'PINES DE ${parte.id.toUpperCase()}',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: tokens.textoSecundario,
+          ),
+        ),
+        const SizedBox(height: 4),
+        for (final pin in def.pines)
+          Builder(
+            builder: (context) {
+              final ep = '${parte.id}:${pin.nombre}';
+              final niv = _estadoSenales.valorActual(ep);
+              final esGpioPlaca = parte.tipo == 'ide-esp32-devkit' &&
+                  pin.nombre.startsWith('GPIO');
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  '${pin.nombre} (${pin.funcion})',
+                  style: TemaIde.estiloTabular(
+                      fontSize: 12, color: tokens.textoPrimario),
+                ),
+                subtitle: Text(
+                  'Nivel: ${niv.etiqueta}',
+                  style: TemaIde.estiloTabular(
+                    fontSize: 11,
+                    color: tokens.textoSecundario,
+                  ),
+                ),
+                trailing: esGpioPlaca
+                    ? Switch(
+                        value: _pinesMcuActivos[ep] == NivelSenal.alto,
+                        onChanged: (encendido) {
+                          setState(() {
+                            _pinesMcuActivos[ep] =
+                                encendido ? NivelSenal.alto : NivelSenal.bajo;
+                          });
+                          _recalcularSenales();
+                        },
+                      )
+                    : Text(
+                        '[${niv.simbolo}]',
+                        style: TemaIde.estiloTabular(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: tokens.primario,
+                        ),
+                      ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _construirTabDiagnostico(
+    TokensIde tokens,
+    List<DiagnosticoElectrico> diagnosticos,
+  ) {
+    if (diagnosticos.isEmpty) {
+      return Center(
+        child: Text(
+          'Sin advertencias eléctricas.\nTodas las redes del circuito cumplen las reglas de validación.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, color: tokens.exito),
+        ),
+      );
+    }
+    return ListView.builder(
+      itemCount: diagnosticos.length,
+      itemBuilder: (context, idx) {
+        final d = diagnosticos[idx];
+        final color = d.gravedad == GravedadDiagnostico.error
+            ? tokens.error
+            : (d.gravedad == GravedadDiagnostico.advertencia
+                ? tokens.advertencia
+                : tokens.primario);
+        return Card(
+          margin: const EdgeInsets.only(bottom: 6),
+          child: ListTile(
+            dense: true,
+            leading: Icon(
+              d.gravedad == GravedadDiagnostico.error
+                  ? Icons.error_outline
+                  : Icons.warning_amber_rounded,
+              color: color,
+              size: 18,
+            ),
+            title: Text(
+              d.mensaje,
+              style: TextStyle(fontSize: 11.5, color: tokens.textoPrimario),
+            ),
+            subtitle: Text(
+              'Pines: ${d.pinesImplicados.join(", ")}',
+              style: TemaIde.estiloTabular(
+                fontSize: 10.5,
+                color: tokens.textoSecundario,
+              ),
+            ),
+            onTap: () {
+              if (d.idParteImplicada != null) {
+                setState(() {
+                  _idParteSeleccionada = d.idParteImplicada;
+                  _tabInspector = 0;
+                });
+              }
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _construirTabVistaTextualAccesible(TokensIde tokens) {
+    return ListView(
+      children: [
+        Text(
+          'VISTA TEXTUAL DEL CIRCUITO (Sección 6.11)',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: tokens.textoSecundario,
+          ),
+        ),
+        const SizedBox(height: 6),
+        for (final p in _diagrama.partes)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: SelectableText(
+              '• Parte ${p.id} (${p.tipo}) en (${p.left.round()}, ${p.top.round()})',
+              style: TemaIde.estiloTabular(
+                fontSize: 11.5,
+                color: tokens.textoPrimario,
+              ),
+            ),
+          ),
+        const Divider(),
+        for (final c in _diagrama.cables)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: SelectableText(
+              '• Conexión ${c.id}: ${c.desde} conectado a ${c.hasta} (cable ${c.color})',
+              style: TemaIde.estiloTabular(
+                fontSize: 11.5,
+                color: tokens.textoPrimario,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _construirDockInferior({
+    required TokensIde tokens,
+    required List<DiagnosticoElectrico> diagnosticos,
+  }) {
+    return Container(
+      color: tokens.superficie,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            color: tokens.superficieElevada,
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ChoiceChip(
+                  key: const Key('sim_dock_tab_gpio'),
+                  label:
+                      const Text('Tabla GPIO', style: TextStyle(fontSize: 11)),
+                  selected: _tabDockInferior == 0,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _tabDockInferior = 0),
+                ),
+                ChoiceChip(
+                  key: const Key('sim_dock_tab_serial'),
+                  label: const Text('Terminal serie',
+                      style: TextStyle(fontSize: 11)),
+                  selected: _tabDockInferior == 1,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _tabDockInferior = 1),
+                ),
+                ChoiceChip(
+                  key: const Key('sim_dock_tab_registro'),
+                  label: Text(
+                    'Registro (${_registroEventos.length})',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  selected: _tabDockInferior == 2,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _tabDockInferior = 2),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _tabDockInferior == 0
+                ? _construirTablaGpioTabular(tokens)
+                : (_tabDockInferior == 1
+                    ? PanelMonitorSerie(
+                        apiBase: widget.apiBaseUrl,
+                        puertoSugerido: 'VIRTUAL',
+                        modoSimulacion: true,
                       )
                     : ListView.builder(
-                        itemCount: _sesiones.length,
-                        itemBuilder: (context, i) {
-                          final s = _sesiones[i];
-                          final esSeleccionada =
-                              _sesionSeleccionada == s['sesion_id'];
-                          return Card(
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                            child: ListTile(
-                              leading: Icon(
-                                s['estado'] == 'iniciada'
-                                    ? Icons.play_circle
-                                    : Icons.stop_circle,
-                                color: s['estado'] == 'iniciada'
-                                    ? Colors.green
-                                    : Colors.grey,
-                              ),
-                              title: Text(s['nombre'] ?? 'Sesion'),
-                              subtitle: Text(
-                                '${s['chip']} • ${s['motor']} • ${s['estado']}',
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (s['estado'] != 'iniciada')
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.play_arrow,
-                                        color: Colors.green,
-                                      ),
-                                      onPressed: () =>
-                                          _iniciarSesion(s['sesion_id']),
-                                    ),
-                                  if (s['estado'] == 'iniciada') ...[
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.stop,
-                                        color: Colors.red,
-                                      ),
-                                      onPressed: () =>
-                                          _detenerSesion(s['sesion_id']),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.restart_alt,
-                                        color: Colors.orange,
-                                      ),
-                                      onPressed: () =>
-                                          _reiniciarSesion(s['sesion_id']),
-                                    ),
-                                  ],
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.delete,
-                                      color: Colors.grey,
-                                    ),
-                                    onPressed: () =>
-                                        _eliminarSesion(s['sesion_id']),
-                                  ),
-                                ],
-                              ),
-                              onTap: () => setState(
-                                () => _sesionSeleccionada = s['sesion_id'],
-                              ),
-                              selected: esSeleccionada,
-                            ),
-                          );
-                        },
-                      ),
+                        padding: const EdgeInsets.all(8),
+                        itemCount: _registroEventos.length,
+                        itemBuilder: (_, idx) => SelectableText(
+                          _registroEventos[idx],
+                          style: TemaIde.estiloTabular(
+                            fontSize: 11.5,
+                            color: tokens.textoPrimario,
+                          ),
+                        ),
+                      )),
           ),
-          if (_sesionSeleccionada != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Detalle de Sesion',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ],
+      ),
+    );
+  }
+
+  Widget _construirTablaGpioTabular(TokensIde tokens) {
+    final pinesEsp = CatalogoPartes.placaEsp32DevKit.pines;
+    return SingleChildScrollView(
+      key: const Key('sim_tabla_gpio'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 6,
+        children: [
+          for (final pin in pinesEsp)
+            Builder(
+              builder: (context) {
+                final ep = 'esp:${pin.nombre}';
+                final niv = _estadoSenales.valorActual(ep);
+                final duty = (_estadoSenales.cicloTrabajoDe(ep) * 100).round();
+                return InkWell(
+                  onTap: () {
+                    setState(() => _idParteSeleccionada = 'esp');
+                  },
+                  child: Container(
+                    width: 210,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: tokens.fondo,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: tokens.bordeControl.withOpacity(0.6),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            pin.nombre,
+                            overflow: TextOverflow.ellipsis,
+                            style: TemaIde.estiloTabular(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: tokens.textoPrimario,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${niv.simbolo} · $duty%',
+                          style: TemaIde.estiloTabular(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: niv == NivelSenal.alto
+                                ? tokens.senalAlta
+                                : (niv == NivelSenal.bajo
+                                    ? tokens.senalBaja
+                                    : tokens.textoSecundario),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  SimulationControls(
-                    api: widget.api,
-                    sesionId: _sesionSeleccionada!,
-                  ),
-                  const SizedBox(height: 16),
-                  VirtualComponents(
-                    api: widget.api,
-                    sesionId: _sesionSeleccionada!,
-                  ),
-                  const SizedBox(height: 16),
-                  SimulationTerminal(
-                    sesionId: _sesionSeleccionada!,
-                  ),
-                ],
-              ),
+                );
+              },
             ),
         ],
       ),

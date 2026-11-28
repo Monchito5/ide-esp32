@@ -5,10 +5,11 @@ import 'package:http/http.dart' as http;
 
 import '../../nucleo/acciones_ayuda.dart';
 import '../../nucleo/registro_modulos.dart';
-import '../componentes/dialogos_flash_sprint4.dart';
+import '../componentes/dialogos_flasheo.dart';
 import '../componentes/panel_monitor_serie.dart';
 import '../componentes/panel_plotter_serie.dart';
 import '../temas/tema_ide.dart';
+import '../temas/tokens_ide.dart';
 
 const String _plantillaEspIdfPredeterminada = '''#include <stdio.h>
 #include "freertos/FreeRTOS.h"
@@ -401,27 +402,37 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     final bool esSimulacion = _modoOperacion == 'Modo Simulación';
     final lineasCodigo = _codigoController.text.split('\n').length;
     final totalLineas = lineasCodigo < 15 ? 15 : lineasCodigo;
+    final moduloSimulacion = widget.registro.obtenerPorId('simulacion');
 
     return Scaffold(
+      backgroundColor: tokens.lienzo,
       appBar: AppBar(
         title: Text(widget.titulo, style: const TextStyle(fontSize: 15)),
-        backgroundColor: TemaIde.colorPrimario,
+        backgroundColor: tokens.superficiePrimaria,
+        foregroundColor: tokens.textoPrimario,
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                color: esSimulacion ? Colors.orange.shade700 : Colors.white24,
+                color: esSimulacion
+                    ? Colors.orange.shade700
+                    : tokens.superficieSecundaria,
                 borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: tokens.borde),
               ),
               child: DropdownButton<String>(
                 value: _modoOperacion,
-                dropdownColor: TemaIde.colorPrimario,
-                style: const TextStyle(color: Colors.white, fontSize: 11),
+                dropdownColor: tokens.superficieSecundaria,
+                style: TextStyle(
+                  color: esSimulacion ? Colors.white : tokens.textoPrimario,
+                  fontSize: 11,
+                ),
                 underline: const SizedBox(),
                 items: <String>[
                   'Modo Físico',
@@ -434,7 +445,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 }).toList(),
                 onChanged: (String? newValue) {
                   if (newValue != null) {
-                    setState(() => _modoOperacion = newValue);
+                    setState(() {
+                      _modoOperacion = newValue;
+                      if (newValue == 'Modo Simulación' &&
+                          moduloSimulacion != null) {
+                        _indiceNavRail = 6;
+                      }
+                    });
                     if (newValue == 'Modo Simulación') {
                       _agregarLog('Cambiado a Modo Simulación.');
                       _ejecutarSimulacionCircuito();
@@ -453,13 +470,14 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: BoxDecoration(
-                  color: Colors.white24,
+                  color: tokens.superficieSecundaria,
                   borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: tokens.borde),
                 ),
                 child: DropdownButton<String>(
                   value: _puertoSeleccionado,
-                  dropdownColor: TemaIde.colorPrimario,
-                  style: const TextStyle(color: Colors.white, fontSize: 11),
+                  dropdownColor: tokens.superficieSecundaria,
+                  style: TextStyle(color: tokens.textoPrimario, fontSize: 11),
                   underline: const SizedBox(),
                   items: <String>[
                     _puertoSeleccionado,
@@ -487,18 +505,39 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
               ),
             ),
           IconButton(
+            key: const Key('ide_btn_tema'),
+            icon: Icon(
+              controladorTemaIdeGlobal.value == ModoTemaIde.claro
+                  ? Icons.light_mode
+                  : controladorTemaIdeGlobal.value == ModoTemaIde.altoContraste
+                      ? Icons.contrast
+                      : Icons.dark_mode,
+              color: tokens.acento,
+              size: 19,
+            ),
+            tooltip:
+                'Cambiar tema (${controladorTemaIdeGlobal.etiquetaActual})',
+            onPressed: () {
+              controladorTemaIdeGlobal.alternarCiclo();
+              setState(() {});
+              _agregarLog(
+                'Tema visual cambiado a: ${controladorTemaIdeGlobal.etiquetaActual}',
+              );
+            },
+          ),
+          IconButton(
             icon: _compilando
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.greenAccent,
+                      color: tokens.exito,
                     ),
                   )
-                : const Icon(
+                : Icon(
                     Icons.check_circle_outline,
-                    color: Colors.greenAccent,
+                    color: tokens.exito,
                     size: 20,
                   ),
             tooltip: 'Compilar con ESP-IDF',
@@ -507,7 +546,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           IconButton(
             icon: Icon(
               esSimulacion ? Icons.play_arrow : Icons.arrow_forward_ios,
-              color: esSimulacion ? Colors.amberAccent : Colors.lightBlueAccent,
+              color: esSimulacion ? tokens.advertencia : tokens.acento,
               size: 20,
             ),
             tooltip: esSimulacion
@@ -515,6 +554,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 : 'Compilar y preparar flasheo esptool',
             onPressed: () async {
               if (esSimulacion) {
+                if (moduloSimulacion != null) {
+                  setState(() => _indiceNavRail = 6);
+                }
                 await _ejecutarSimulacionCircuito();
               } else {
                 if (_puertoSeleccionado == 'No detectado' ||
@@ -534,7 +576,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       body: Column(
         children: [
           Container(
-            color: Colors.grey.shade200,
+            color: tokens.superficiePrimaria,
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             child: Row(
               children: [
@@ -547,6 +589,19 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                   context,
                   'Editar',
                   ['Deshacer', 'Rehacer', 'Cortar', 'Copiar', 'Pegar'],
+                ),
+                _buildMenuButton(
+                  context,
+                  'Ver',
+                  [
+                    'Simulador de Circuitos',
+                    'Editor de Código (ESP-IDF)',
+                    'Monitor Serie',
+                    'Plotter Serie',
+                    'Tema: Oscuro (Circuito)',
+                    'Tema: Claro',
+                    'Tema: Alto Contraste',
+                  ],
                 ),
                 _buildMenuButton(
                   context,
@@ -582,14 +637,19 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
               ],
             ),
           ),
-          const Divider(height: 1),
+          Divider(height: 1, color: tokens.borde),
           Expanded(
             child: Row(
               children: [
                 NavigationRail(
                   selectedIndex: _indiceNavRail,
                   onDestinationSelected: (index) {
-                    setState(() => _indiceNavRail = index);
+                    setState(() {
+                      _indiceNavRail = index;
+                      if (index == 6) {
+                        _modoOperacion = 'Modo Simulación';
+                      }
+                    });
                     if (index == 1) {
                       _mostrarDialogoPlaca(context);
                     } else if (index == 5) {
@@ -597,19 +657,19 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                     }
                   },
                   labelType: NavigationRailLabelType.all,
-                  backgroundColor: TemaIde.colorPrimario,
-                  selectedIconTheme: const IconThemeData(
-                    color: Color(0xFF5D9BC3),
+                  backgroundColor: tokens.superficiePrimaria,
+                  selectedIconTheme: IconThemeData(
+                    color: tokens.acento,
                   ),
-                  unselectedIconTheme: const IconThemeData(
-                    color: Color(0xFFA9B9C9),
+                  unselectedIconTheme: IconThemeData(
+                    color: tokens.textoSecundario,
                   ),
-                  selectedLabelTextStyle: const TextStyle(
-                    color: Color(0xFF5D9BC3),
+                  selectedLabelTextStyle: TextStyle(
+                    color: tokens.acento,
                     fontWeight: FontWeight.bold,
                   ),
-                  unselectedLabelTextStyle: const TextStyle(
-                    color: Color(0xFFA9B9C9),
+                  unselectedLabelTextStyle: TextStyle(
+                    color: tokens.textoSecundario,
                   ),
                   destinations: const [
                     NavigationRailDestination(
@@ -636,9 +696,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                       icon: Icon(Icons.info_outline),
                       label: Text('Info.'),
                     ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.developer_board),
+                      label: Text('Simulador'),
+                    ),
                   ],
                 ),
-                const VerticalDivider(width: 1, thickness: 1),
+                VerticalDivider(width: 1, thickness: 1, color: tokens.borde),
                 Expanded(
                   flex: 1,
                   child: Column(
@@ -658,96 +722,108 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                                     apiBase: _apiBase,
                                     onLogIde: _agregarLog,
                                   )
-                                : Container(
-                                    color: Colors.white,
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Container(
-                                          width: 38,
-                                          color: Colors.grey.shade100,
-                                          padding: const EdgeInsets.symmetric(
-                                              vertical: 12),
-                                          child: ListView.builder(
-                                            physics:
-                                                const NeverScrollableScrollPhysics(),
-                                            itemCount: totalLineas,
-                                            itemBuilder: (context, index) =>
-                                                Text(
-                                              '${index + 1}',
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                color: Colors.grey.shade500,
-                                                fontSize: 11,
-                                                fontFamily: 'monospace',
+                                : (_indiceNavRail == 6 &&
+                                        moduloSimulacion != null)
+                                    ? moduloSimulacion.construirVista(context)
+                                    : Container(
+                                        color: tokens.lienzo,
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Container(
+                                              width: 38,
+                                              color: tokens.superficiePrimaria,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 12),
+                                              child: ListView.builder(
+                                                physics:
+                                                    const NeverScrollableScrollPhysics(),
+                                                itemCount: totalLineas,
+                                                itemBuilder: (context, index) =>
+                                                    Text(
+                                                  '${index + 1}',
+                                                  textAlign: TextAlign.center,
+                                                  style: TemaIde.estiloTabular(
+                                                    color:
+                                                        tokens.textoSecundario,
+                                                    fontSize: 11,
+                                                    monospace: true,
+                                                  ),
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                        ),
-                                        const VerticalDivider(width: 1),
-                                        Expanded(
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(8.0),
-                                            child: TextField(
-                                              controller: _codigoController,
-                                              onChanged: (_) => setState(() {}),
-                                              maxLines: null,
-                                              keyboardType:
-                                                  TextInputType.multiline,
-                                              style: const TextStyle(
-                                                fontFamily: 'monospace',
-                                                fontSize: 13,
-                                              ),
-                                              decoration: const InputDecoration(
-                                                border: InputBorder.none,
+                                            VerticalDivider(
+                                                width: 1, color: tokens.borde),
+                                            Expanded(
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.all(8.0),
+                                                child: TextField(
+                                                  controller: _codigoController,
+                                                  onChanged: (_) =>
+                                                      setState(() {}),
+                                                  maxLines: null,
+                                                  keyboardType:
+                                                      TextInputType.multiline,
+                                                  style: TextStyle(
+                                                    color: tokens.textoPrimario,
+                                                    fontFamily: 'monospace',
+                                                    fontSize: 13,
+                                                  ),
+                                                  decoration:
+                                                      const InputDecoration(
+                                                    border: InputBorder.none,
+                                                  ),
+                                                ),
                                               ),
                                             ),
-                                          ),
+                                          ],
                                         ),
-                                      ],
-                                    ),
-                                  ),
+                                      ),
                       ),
-                      const Divider(height: 1),
-                      Container(
-                        height: 110,
-                        color: TemaIde.colorConsola,
-                        padding: const EdgeInsets.all(6),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  'SALIDA ESP-IDF (${_targetIdfSeleccionado.toUpperCase()})',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Expanded(
-                              child: ListView.builder(
-                                itemCount: _logsConsola.length,
-                                itemBuilder: (context, index) {
-                                  return Text(
-                                    _logsConsola[index],
-                                    style: const TextStyle(
-                                      color: TemaIde.colorTextoConsola,
-                                      fontFamily: 'monospace',
-                                      fontSize: 11,
+                      if (_indiceNavRail != 6) ...[
+                        Divider(height: 1, color: tokens.borde),
+                        Container(
+                          height: 110,
+                          color: tokens.superficiePrimaria,
+                          padding: const EdgeInsets.all(6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    'SALIDA ESP-IDF (${_targetIdfSeleccionado.toUpperCase()})',
+                                    style: TextStyle(
+                                      color: tokens.textoSecundario,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
                                     ),
-                                  );
-                                },
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 2),
+                              Expanded(
+                                child: ListView.builder(
+                                  itemCount: _logsConsola.length,
+                                  itemBuilder: (context, index) {
+                                    return Text(
+                                      _logsConsola[index],
+                                      style: TextStyle(
+                                        color: tokens.exito,
+                                        fontFamily: 'monospace',
+                                        fontSize: 11,
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -755,7 +831,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             ),
           ),
           Container(
-            color: TemaIde.colorPrimario,
+            color: tokens.superficiePrimaria,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: Row(
               children: [
@@ -763,11 +839,11 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                   width: 185,
                   child: Text(
                     '$_placaSeleccionada ($_targetIdfSeleccionado)',
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
+                    style: TextStyle(color: tokens.textoPrimario, fontSize: 11),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const Text(' | ', style: TextStyle(color: Colors.white54)),
+                Text(' | ', style: TextStyle(color: tokens.textoSecundario)),
                 SizedBox(
                   width: 140,
                   child: Text(
@@ -775,27 +851,29 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                         ? 'Simulación'
                         : 'Físico: $_puertoSeleccionado',
                     style: TextStyle(
-                      color: esSimulacion ? Colors.amberAccent : Colors.white,
+                      color: esSimulacion
+                          ? tokens.advertencia
+                          : tokens.textoPrimario,
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const Text(' | ', style: TextStyle(color: Colors.white54)),
+                Text(' | ', style: TextStyle(color: tokens.textoSecundario)),
                 Expanded(
                   child: Text(
                     _estadoIde,
-                    style: const TextStyle(
-                      color: Colors.greenAccent,
+                    style: TextStyle(
+                      color: tokens.exito,
                       fontSize: 11,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const Text(
+                Text(
                   'ESP-IDF | v1.0.0',
-                  style: TextStyle(color: Colors.white54, fontSize: 11),
+                  style: TextStyle(color: tokens.textoSecundario, fontSize: 11),
                 ),
               ],
             ),
@@ -810,13 +888,14 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     String titulo,
     List<String> opciones,
   ) {
+    final tokens = TokensIde.of(context);
     return PopupMenuButton<String>(
       padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         child: Text(
           titulo,
-          style: const TextStyle(fontSize: 13, color: Colors.black87),
+          style: TextStyle(fontSize: 13, color: tokens.textoPrimario),
         ),
       ),
       itemBuilder: (BuildContext context) {
@@ -1107,6 +1186,43 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   }
 
   void _manejarMenuAccion(BuildContext context, String titulo, String valor) {
+    if (titulo == 'Ver') {
+      if (valor == 'Simulador de Circuitos') {
+        setState(() {
+          _modoOperacion = 'Modo Simulación';
+          _indiceNavRail = 6;
+        });
+        _agregarLog('Simulador de circuitos ESP32 abierto.');
+        return;
+      }
+      if (valor == 'Editor de Código (ESP-IDF)') {
+        setState(() => _indiceNavRail = 0);
+        return;
+      }
+      if (valor == 'Monitor Serie') {
+        setState(() => _indiceNavRail = 3);
+        return;
+      }
+      if (valor == 'Plotter Serie') {
+        setState(() => _indiceNavRail = 4);
+        return;
+      }
+      if (valor == 'Tema: Oscuro (Circuito)') {
+        controladorTemaIdeGlobal.cambiarModo(ModoTemaIde.oscuro);
+        setState(() {});
+        return;
+      }
+      if (valor == 'Tema: Claro') {
+        controladorTemaIdeGlobal.cambiarModo(ModoTemaIde.claro);
+        setState(() {});
+        return;
+      }
+      if (valor == 'Tema: Alto Contraste') {
+        controladorTemaIdeGlobal.cambiarModo(ModoTemaIde.altoContraste);
+        setState(() {});
+        return;
+      }
+    }
     if (titulo == 'Ayuda') {
       final AccionesAyuda? acciones = widget.accionesAyuda;
       if (acciones == null) {

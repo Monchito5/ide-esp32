@@ -1,7 +1,7 @@
 // Archivo: apps/ide/lib/main.dart
 //
 // PUNTO DE ENTRADA UNICO del IDE.
-// Arranca el shell Flutter y registra los modulos activos.
+// Arranca el shell Flutter con la Paleta "Circuito" (TokensIde) y registra los modulos activos.
 
 import 'package:ayuda_ui/ayuda_ui.dart';
 import 'package:flutter/material.dart';
@@ -21,15 +21,22 @@ class IdeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'IDE ESP32',
-      debugShowCheckedModeBanner: false,
-      theme: TemaIde.claro(),
-      darkTheme: TemaIde.oscuro(),
-      home: LayoutPrincipal(
-        registro: registro,
-        accionesAyuda: crearAccionesAyuda(),
-      ),
+    return ValueListenableBuilder<ModoTemaIde>(
+      valueListenable: controladorTemaIdeGlobal,
+      builder: (context, modoTema, _) {
+        return MaterialApp(
+          title: 'IDE ESP32',
+          debugShowCheckedModeBanner: false,
+          theme: TemaIde.desdeModo(modoTema),
+          darkTheme: TemaIde.desdeModo(modoTema),
+          themeMode:
+              modoTema == ModoTemaIde.claro ? ThemeMode.light : ThemeMode.dark,
+          home: LayoutPrincipal(
+            registro: registro,
+            accionesAyuda: crearAccionesAyuda(),
+          ),
+        );
+      },
     );
   }
 }
