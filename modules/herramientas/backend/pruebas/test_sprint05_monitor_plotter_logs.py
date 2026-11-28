@@ -372,3 +372,39 @@ def test_rutas_existentes_herramientas_preservadas(tmp_path: Path):
             assert r1.json()["total"] >= 5
             assert r2.status_code == 200
             assert r2.json()["total"] >= 3
+
+
+def test_cola_sqlite_asincrona_rafaga_alta_frecuencia(tmp_path: Path):
+    """Riesgo 4: Verifica que una rafaga concurrente de 250 eventos se persista por lotes sin bloqueos."""
+    import threading
+
+    from herramientas_backend.controllers.monitor_serie import GestorMonitorSerie
+
+    from ide_core.models.base import ejecutar
+
+    with _bd_temporal_aislada(tmp_path):
+        gestor = GestorMonitorSerie()
+        gestor.conectar(puerto="VIRTUAL", baudrate=921600, modo="emulado")
+
+        def productor(inicio: int, cantidad: int) -> None:
+            for idx in range(inicio, inicio + cantidad):
+                gestor.inyectar_linea_rx(
+                    f"I ({1000 + idx}) ESP32S3: temp:{20.0 + (idx % 15)},hum:{50.0 + (idx % 20)}"
+                )
+
+        hilos = [
+            threading.Thread(target=productor, args=(i * 50, 50)) for i in range(5)
+        ]
+        for h in hilos:
+            h.start()
+        for h in hilos:
+            h.join(timeout=3.0)
+
+        gestor.sincronizar_persistencia(timeout_s=3.0)
+        filas = ejecutar(
+            "SELECT COUNT(*) AS total FROM herramientas_eventos_serie WHERE sesion_id = ?",
+            (gestor.obtener_estado()["sesion_id"],),
+        )
+        # 1 evento SYS de conexion + 250 eventos RX en rafaga
+        assert filas[0]["total"] == 251
+        gestor.desconectar()

@@ -2,7 +2,6 @@
 """Controladores de sesiones de simulacion."""
 
 from fastapi import HTTPException
-
 from simulacion_backend.application.simulacion_service import SimulacionService
 
 service = SimulacionService()

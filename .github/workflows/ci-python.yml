@@ -48,10 +48,10 @@ jobs:
           python -c "import pathlib; ign = {'venv', '.venv', '.git', 'build', 'dist', '.pytest_cache'}; matches = [p for p in pathlib.Path('.').rglob('__init__.py') if not any(i in p.parts for i in ign)]; print(matches); exit(1 if matches else 0)"
 
       - name: Formato (black)
-        run: black --check core/backend modules/herramientas/backend modules/editor/backend
+        run: black --check core/backend modules/herramientas/backend modules/archivo/backend modules/editor/backend modules/sketch/backend modules/simulacion/backend modules/menu-log/backend
 
       - name: Imports (isort)
-        run: isort --check-only core/backend modules/herramientas/backend modules/editor/backend
+        run: isort --check-only core/backend modules/herramientas/backend modules/archivo/backend modules/editor/backend modules/sketch/backend modules/simulacion/backend modules/menu-log/backend
 
       - name: Pruebas core
         working-directory: core/backend

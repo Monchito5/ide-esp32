@@ -12,8 +12,8 @@ No requiere drivers adicionales ni derechos de administrador en Windows.
 import socket
 import threading
 import time
-from typing import Optional, Callable, Dict
-from threading import Thread, Event
+from threading import Event, Thread
+from typing import Callable, Dict, Optional
 
 
 class VirtualSerialPort:
@@ -22,7 +22,13 @@ class VirtualSerialPort:
     Permite abrir, escribir, leer y cerrar como si fuera un puerto serie real.
     """
 
-    def __init__(self, port_name: str = "COM10", host: str = "127.0.0.1", port: int = 0, baudrate: int = 115200):
+    def __init__(
+        self,
+        port_name: str = "COM10",
+        host: str = "127.0.0.1",
+        port: int = 0,
+        baudrate: int = 115200,
+    ):
         self.port_name = port_name
         self.host = host
         self.port = port
@@ -40,7 +46,7 @@ class VirtualSerialPort:
         """Conecta al puerto virtual."""
         if baudrate is not None:
             self.baudrate = baudrate
-        elif not hasattr(self, 'baudrate') or self.baudrate is None:
+        elif not hasattr(self, "baudrate") or self.baudrate is None:
             self.baudrate = 115200
         if self._is_open:
             return True
@@ -54,7 +60,9 @@ class VirtualSerialPort:
                 self._conn = self._socket
                 self._is_open = True
                 self._stop_event.clear()
-                self._read_thread = threading.Thread(target=self._read_loop, daemon=True)
+                self._read_thread = threading.Thread(
+                    target=self._read_loop, daemon=True
+                )
                 self._read_thread.start()
                 return True
             except Exception:
@@ -179,8 +187,13 @@ class VirtualSerialPortManager:
         self._ports: Dict[str, VirtualSerialPort] = {}
         self._server_sockets: Dict[str, socket.socket] = {}
 
-    def create_virtual_port_pair(self, name_a: str = "COM10", name_b: str = "COM11",
-                                 port_a: int = 15010, port_b: int = 15011) -> tuple:
+    def create_virtual_port_pair(
+        self,
+        name_a: str = "COM10",
+        name_b: str = "COM11",
+        port_a: int = 15010,
+        port_b: int = 15011,
+    ) -> tuple:
         """
         Crea un par de puertos COM virtuales conectados entre sí.
         Los datos escritos en COM10 aparecen en COM11 y viceversa.
@@ -229,8 +242,12 @@ class VirtualSerialPortManager:
 virtual_port_manager = VirtualSerialPortManager()
 
 
-def create_esp32_virtual_pair(name_a: str = "COM10", name_b: str = "COM11",
-                              port_a: int = 15010, port_b: int = 15011):
+def create_esp32_virtual_pair(
+    name_a: str = "COM10",
+    name_b: str = "COM11",
+    port_a: int = 15010,
+    port_b: int = 15011,
+):
     """
     Crea un par de puertos virtuales listos para simular una placa ESP32.
     Retorna (puerto_pc, puerto_esp32) donde puerto_esp32 actúa como la placa.

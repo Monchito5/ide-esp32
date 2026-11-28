@@ -39,7 +39,9 @@ class ESPEmulatorAdapter:
             pass
         return None
 
-    def ejecutar_comando(self, comando: List[str], tiempo_espera: int = 30) -> Dict[str, Any]:
+    def ejecutar_comando(
+        self, comando: List[str], tiempo_espera: int = 30
+    ) -> Dict[str, Any]:
         """Ejecuta un comando del emulador ESP de forma segura."""
         try:
             resultado = subprocess.run(
@@ -79,8 +81,10 @@ class ESPEmulatorAdapter:
         """Flashea un firmware binario usando esptool.py."""
         comando = [
             "esptool.py",
-            "--port", puerto,
-            "--baud", str(velocidad),
+            "--port",
+            puerto,
+            "--baud",
+            str(velocidad),
             "write_flash",
             "-z",
             direccion,
@@ -92,8 +96,10 @@ class ESPEmulatorAdapter:
         """Borra todo el flash del dispositivo ESP32."""
         comando = [
             "esptool.py",
-            "--port", puerto,
-            "--baud", str(velocidad),
+            "--port",
+            puerto,
+            "--baud",
+            str(velocidad),
             "erase_flash",
         ]
         return self.ejecutar_comando(comando)
@@ -102,8 +108,10 @@ class ESPEmulatorAdapter:
         """Obtiene informacion del chip ESP32 conectado."""
         comando = [
             "esptool.py",
-            "--port", puerto,
-            "--baud", str(velocidad),
+            "--port",
+            puerto,
+            "--baud",
+            str(velocidad),
             "chip_id",
         ]
         return self.ejecutar_comando(comando)

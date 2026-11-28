@@ -5,7 +5,6 @@ import json
 import logging
 
 from fastapi import WebSocket, WebSocketDisconnect
-
 from simulacion_backend.application.simulacion_service import SimulacionService
 
 service = SimulacionService()

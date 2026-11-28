@@ -2,6 +2,7 @@
 """Esquemas Pydantic para el modulo Simulacion."""
 
 from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 

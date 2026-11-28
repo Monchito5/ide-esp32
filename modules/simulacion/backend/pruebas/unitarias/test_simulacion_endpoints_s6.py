@@ -47,7 +47,11 @@ def test_ciclo_completo_sesion_perifericos_uart_y_reporte():
 
         r_flash = client.post(
             f"/api/v1/simulacion/sesiones/{sesion_id}/flashear",
-            json={"archivo": "s3_firmware.bin", "direccion": "0x10000", "version": "2.0.0"},
+            json={
+                "archivo": "s3_firmware.bin",
+                "direccion": "0x10000",
+                "version": "2.0.0",
+            },
         )
         assert r_flash.status_code == 200
         assert r_flash.json()["firmware_cargado"] == "s3_firmware.bin"

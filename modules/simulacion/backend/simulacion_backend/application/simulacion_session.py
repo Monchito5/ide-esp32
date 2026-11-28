@@ -56,9 +56,13 @@ class SimulacionSession:
     def _cambiar_estado(self, nuevo_estado: str) -> None:
         """Cambia el estado de la sesion y registra la fecha."""
         self.estado = nuevo_estado
-        self.fecha_ultimo_cambio = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        self.fecha_ultimo_cambio = datetime.datetime.now(
+            datetime.timezone.utc
+        ).isoformat()
 
-    def _agregar_evento(self, tipo: str, mensaje: str, datos: Optional[dict] = None) -> None:
+    def _agregar_evento(
+        self, tipo: str, mensaje: str, datos: Optional[dict] = None
+    ) -> None:
         """Agrega un evento al historial de la sesion."""
         evento = {
             "tipo": tipo,

@@ -10,6 +10,7 @@ import json
 import math
 import queue
 import re
+import sqlite3
 import threading
 import time
 import uuid
@@ -21,6 +22,7 @@ import serial
 from fastapi import HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
+import ide_core.db.connection as db_conn
 from ide_core.db.connection import conexion
 from ide_core.models.base import ejecutar
 
@@ -349,10 +351,22 @@ class GestorMonitorSerie:
                 except queue.Empty:
                     break
             try:
-                with conexion() as conn:
-                    conn.executemany(sql_insert, lote)
+                por_ruta: dict[str, list[tuple[Any, ...]]] = {}
+                for item in lote:
+                    ruta_bd = str(item[0])
+                    por_ruta.setdefault(ruta_bd, []).append(item[1:])
+                for ruta_bd, filas in por_ruta.items():
+                    conn = sqlite3.connect(
+                        ruta_bd, check_same_thread=False, timeout=5.0
+                    )
+                    try:
+                        conn.execute("PRAGMA busy_timeout = 5000;")
+                        conn.executemany(sql_insert, filas)
+                        conn.commit()
+                    finally:
+                        conn.close()
             except Exception:
-                # En pruebas unitarias sin pool SQLite activo se conserva en memoria.
+                # En pruebas unitarias sin esquema SQLite inicializado se conserva en memoria.
                 pass
             finally:
                 for _ in lote:
@@ -429,6 +443,7 @@ class GestorMonitorSerie:
             self._eventos.append(evento)
 
         fila_bd = (
+            str(db_conn.RUTA_BD),
             evento["sesion_id"],
             evento["puerto"],
             int(evento["baudrate"]),

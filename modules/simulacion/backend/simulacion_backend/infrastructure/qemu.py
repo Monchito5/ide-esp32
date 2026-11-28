@@ -24,7 +24,9 @@ class QEMUAdapter:
         except (FileNotFoundError, subprocess.TimeoutExpired):
             return False
 
-    def ejecutar_comando(self, comando: List[str], tiempo_espera: int = 30) -> Dict[str, Any]:
+    def ejecutar_comando(
+        self, comando: List[str], tiempo_espera: int = 30
+    ) -> Dict[str, Any]:
         """Ejecuta un comando de QEMU de forma segura."""
         try:
             resultado = subprocess.run(

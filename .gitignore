@@ -4,6 +4,7 @@ __pycache__/
 *.py.class
 .venv/
 venv/
+venv_backup/
 .pytest_cache/
 .coverage
 htmlcov/

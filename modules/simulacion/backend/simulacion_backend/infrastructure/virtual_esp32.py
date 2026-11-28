@@ -7,10 +7,11 @@ de un puerto serie virtual (COM10/COM11), permitiendo pruebas de integración
 sin hardware físico real.
 """
 
+import json
 import threading
 import time
-import json
-from typing import Optional, Dict, List, Callable
+from typing import Callable, Dict, List, Optional
+
 from .virtual_serial import VirtualSerialPort
 
 
@@ -160,7 +161,7 @@ class VirtualESP32:
             "timestamp": datetime.now().isoformat(),
             "datos": datos or {},
         }
-        if not hasattr(self, '_eventos'):
+        if not hasattr(self, "_eventos"):
             self._eventos = []
         self._eventos.append(evento)
         if len(self._eventos) > 100:
@@ -183,7 +184,9 @@ class VirtualESP32:
     def get_estado(self) -> dict:
         """Retorna el estado actual de la placa virtual."""
         return {
-            "sesion_id": self.sesion_id if hasattr(self, 'sesion_id') else "desconocido",
+            "sesion_id": (
+                self.sesion_id if hasattr(self, "sesion_id") else "desconocido"
+            ),
             "chip": self.chip_id,
             "revision": self.chip_revision,
             "estado": "iniciada" if self._is_connected else "detenida",
