@@ -1,10 +1,10 @@
 // Archivo: modules/editor/frontend/lib/ui/componentes/dialogo_reemplazar_archivos.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
+
 import '../../servicios/api_editor.dart';
 
 /// Cuadro de dialogo para buscar y reemplazar texto en multiples archivos del proyecto.
-///
-/// Responsabilidad asignada a Dev C (Nathaniel).
 class DialogoReemplazarArchivos extends StatefulWidget {
   const DialogoReemplazarArchivos({
     super.key,
@@ -71,6 +71,7 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
       sensibleMayusculas: _sensibleMayusculas,
     );
 
+    if (!mounted) return;
     setState(() {
       _cargando = false;
       if (res['exitoso'] == true) {
@@ -86,12 +87,13 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return AlertDialog(
-      title: const Row(
+      title: Row(
         children: [
-          Icon(Icons.find_replace, size: 20, color: Color(0xFF007ACC)),
-          SizedBox(width: 8),
-          Text('Reemplazar en archivos', style: TextStyle(fontSize: 16)),
+          Icon(Icons.find_replace, size: 20, color: tokens.primario),
+          const SizedBox(width: 8),
+          const Text('Reemplazar en archivos', style: TextStyle(fontSize: 16)),
         ],
       ),
       content: SizedBox(
@@ -136,8 +138,8 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
                 style: TextStyle(
                   fontSize: 12,
                   color: _mensajeResultado.startsWith('Éxito')
-                      ? Colors.green
-                      : Colors.orange,
+                      ? tokens.exito
+                      : tokens.advertencia,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -154,12 +156,8 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cerrar'),
         ),
-        ElevatedButton(
+        FilledButton(
           onPressed: _cargando ? null : _ejecutarReemplazo,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF007ACC),
-            foregroundColor: Colors.white,
-          ),
           child: const Text('Reemplazar todo'),
         ),
       ],

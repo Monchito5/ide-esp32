@@ -1,13 +1,24 @@
 // Archivo: modules/editor/frontend/lib/nucleo/syntax_highlighter.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
-/// Controlador de texto con resaltado de sintaxis C/C++/Arduino para ESP32.
-///
-/// Responsabilidad asignada a Dev B (Cesar).
+/// Controlador de texto con resaltado de sintaxis C/C++/ESP-IDF/Arduino.
 class CppSyntaxHighlighterController extends TextEditingController {
   CppSyntaxHighlighterController({super.text});
 
-  // Palabras reservadas estándar de C/C++
+  static final RegExp _tokenRegex = RegExp(
+    r'(/\*[\s\S]*?\*/|//[^\n]*)'
+    r'|(#[a-zA-Z_]+[^\n]*)'
+    r'|("([^"\\]|\\.)*"|'
+    r"'([^'\\]|\\.)*')"
+    r'|\b(0x[0-9a-fA-F]+|\d+(\.\d+)?)\b'
+    r'|([a-zA-Z_][a-zA-Z0-9_]*)'
+    r'|([{}()\[\],;.+\-*/%=!<>|&~^?:]+)',
+    multiLine: true,
+  );
+
+  static final RegExp _numeroRegex = RegExp(r'^(0x[0-9a-fA-F]+|\d+(\.\d+)?)$');
+
   static final Set<String> _palabrasReservadas = {
     'auto',
     'break',
@@ -61,7 +72,6 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'while',
   };
 
-  // Tipos de datos en C/C++ y embebidos ESP32
   static final Set<String> _tiposDatos = {
     'void',
     'bool',
@@ -87,10 +97,30 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'gpio_num_t',
     'TaskHandle_t',
     'QueueHandle_t',
+    'TickType_t',
+    'BaseType_t',
   };
 
-  // Funciones y constantes integradas de Arduino y ESP32
   static final Set<String> _builtinsArduinoEsp32 = {
+    'app_main',
+    'printf',
+    'ESP_LOGI',
+    'ESP_LOGW',
+    'ESP_LOGE',
+    'ESP_LOGD',
+    'ESP_OK',
+    'ESP_FAIL',
+    'ESP_ERROR_CHECK',
+    'gpio_reset_pin',
+    'gpio_set_direction',
+    'gpio_set_level',
+    'gpio_get_level',
+    'GPIO_MODE_OUTPUT',
+    'GPIO_MODE_INPUT',
+    'GPIO_NUM_2',
+    'GPIO_NUM_4',
+    'pdMS_TO_TICKS',
+    'portMAX_DELAY',
     'setup',
     'loop',
     'pinMode',
@@ -139,15 +169,15 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'xTaskCreate',
   };
 
-  // Estilos de color para la sintaxis (Estilo Arduino IDE 2 / VSCode)
-  static const Color colorPalabraClave = Color(0xFFC586C0); // Magenta/Púrpura
-  static const Color colorTipoDato = Color(0xFF4EC9B0); // Verde azulado
-  static const Color colorBuiltin = Color(0xFFDCDCAA); // Amarillo claro
-  static const Color colorString = Color(0xFFCE9178); // Naranja rojizo
-  static const Color colorNumero = Color(0xFFB5CEA8); // Verde menta
-  static const Color colorComentario = Color(0xFF6A9955); // Verde oliva
-  static const Color colorDirectiva = Color(0xFF9CDCFE); // Azul cielo
-  static const Color colorOperador = Color(0xFFD4D4D4); // Blanco/Gris claro
+  // Constantes legadas para compatibilidad hacia atras
+  static const Color colorPalabraClave = Color(0xFFC586C0);
+  static const Color colorTipoDato = Color(0xFF4EC9B0);
+  static const Color colorBuiltin = Color(0xFFDCDCAA);
+  static const Color colorString = Color(0xFFCE9178);
+  static const Color colorNumero = Color(0xFFB5CEA8);
+  static const Color colorComentario = Color(0xFF6A9955);
+  static const Color colorDirectiva = Color(0xFF9CDCFE);
+  static const Color colorOperador = Color(0xFFD4D4D4);
   static const Color colorTextoPorDefecto = Color(0xFFD4D4D4);
 
   @override
@@ -156,6 +186,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
+    final tokens = TokensIde.of(context);
     final List<TextSpan> spans = [];
     final String codigo = text;
 
@@ -164,31 +195,15 @@ class CppSyntaxHighlighterController extends TextEditingController {
     }
 
     final TextStyle baseStyle = (style ?? const TextStyle()).copyWith(
-      fontFamily: 'monospace',
-      color: colorTextoPorDefecto,
-    );
-
-    // Expresión regular para tokenizar C/C++
-    // 1: Comentarios de bloque /* ... */ o una línea // ...
-    // 2: Directivas #include, #define
-    // 3: Cadenas "..." o '...'
-    // 4: Números (hexadecimal 0x... o decimal)
-    // 5: Palabras / Identificadores
-    // 6: Operadores y otros
-    final RegExp tokenRegex = RegExp(
-      r'(/\*[\s\S]*?\*/|//[^\n]*)' // 1: Comentarios
-      r'|(#[a-zA-Z_]+[^\n]*)' // 2: Preprocesador
-      r'|("([^"\\]|\\.)*"|'
-      r"'([^'\\]|\\.)*')" // 3: Cadenas y chars
-      r'|\b(0x[0-9a-fA-F]+|\d+(\.\d+)?)\b' // 4: Números
-      r'|([a-zA-Z_][a-zA-Z0-9_]*)' // 5: Identificadores
-      r'|([{}()\[\],;.+\-*/%=!<>|&~^?:]+)', // 6: Símbolos
-      multiLine: true,
+      fontFamily: 'JetBrains Mono',
+      fontFamilyFallback: const ['Consolas', 'Courier New', 'monospace'],
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: tokens.sintaxisTexto,
     );
 
     int ultimoIndice = 0;
 
-    for (final Match match in tokenRegex.allMatches(codigo)) {
+    for (final Match match in _tokenRegex.allMatches(codigo)) {
       if (match.start > ultimoIndice) {
         spans.add(TextSpan(
           text: codigo.substring(ultimoIndice, match.start),
@@ -202,7 +217,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
         spans.add(TextSpan(
           text: matchText,
           style: baseStyle.copyWith(
-            color: colorComentario,
+            color: tokens.sintaxisComentario,
             fontStyle: FontStyle.italic,
           ),
         ));
@@ -210,26 +225,25 @@ class CppSyntaxHighlighterController extends TextEditingController {
         spans.add(TextSpan(
           text: matchText,
           style: baseStyle.copyWith(
-            color: colorDirectiva,
+            color: tokens.sintaxisDirectiva,
             fontWeight: FontWeight.bold,
           ),
         ));
       } else if (matchText.startsWith('"') || matchText.startsWith("'")) {
         spans.add(TextSpan(
           text: matchText,
-          style: baseStyle.copyWith(color: colorString),
+          style: baseStyle.copyWith(color: tokens.sintaxisCadena),
         ));
-      } else if (RegExp(r'^(0x[0-9a-fA-F]+|\d+(\.\d+)?)$')
-          .hasMatch(matchText)) {
+      } else if (_numeroRegex.hasMatch(matchText)) {
         spans.add(TextSpan(
           text: matchText,
-          style: baseStyle.copyWith(color: colorNumero),
+          style: baseStyle.copyWith(color: tokens.sintaxisNumero),
         ));
       } else if (_palabrasReservadas.contains(matchText)) {
         spans.add(TextSpan(
           text: matchText,
           style: baseStyle.copyWith(
-            color: colorPalabraClave,
+            color: tokens.sintaxisPalabraClave,
             fontWeight: FontWeight.bold,
           ),
         ));
@@ -237,14 +251,14 @@ class CppSyntaxHighlighterController extends TextEditingController {
         spans.add(TextSpan(
           text: matchText,
           style: baseStyle.copyWith(
-            color: colorTipoDato,
+            color: tokens.sintaxisTipo,
             fontWeight: FontWeight.w600,
           ),
         ));
       } else if (_builtinsArduinoEsp32.contains(matchText)) {
         spans.add(TextSpan(
           text: matchText,
-          style: baseStyle.copyWith(color: colorBuiltin),
+          style: baseStyle.copyWith(color: tokens.sintaxisBuiltin),
         ));
       } else {
         spans.add(TextSpan(

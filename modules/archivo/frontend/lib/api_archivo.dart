@@ -1,6 +1,6 @@
 // Archivo: modules/archivo/frontend/lib/api_archivo.dart
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -26,18 +26,21 @@ class ApiArchivo {
       : baseUrl = baseUrl ?? 'http://127.0.0.1:8765/api/v1/archivo';
 
   final String baseUrl;
+  static const Duration _timeout = Duration(seconds: 10);
 
   Future<ResultadoApi<T>> _ejecutar<T>(
     Future<http.Response> request,
     T Function(dynamic) parse,
   ) async {
     try {
-      final r = await request;
+      final r = await request.timeout(_timeout);
       if (r.statusCode != 200 && r.statusCode != 201) {
         return ResultadoApi.error('Error HTTP ${r.statusCode}');
       }
       return ResultadoApi.ok(parse(jsonDecode(r.body)));
-    } on SocketException {
+    } on TimeoutException {
+      return ResultadoApi.error('Tiempo de espera agotado con el backend');
+    } on http.ClientException {
       return ResultadoApi.error('No se pudo conectar con el backend');
     } on FormatException {
       return ResultadoApi.error('Respuesta invalida del backend');
@@ -240,13 +243,15 @@ class ApiArchivo {
         Uri.parse('$baseUrl/espidf/preparar'),
       )..fields['project_name'] = projectName;
       request.files.addAll(files);
-      final streamed = await request.send();
+      final streamed = await request.send().timeout(_timeout);
       final r = await http.Response.fromStream(streamed);
       if (r.statusCode != 200 && r.statusCode != 201) {
         return ResultadoApi.error('Error HTTP ${r.statusCode}');
       }
       return ResultadoApi.ok(jsonDecode(r.body) as Map<String, dynamic>);
-    } on SocketException {
+    } on TimeoutException {
+      return ResultadoApi.error('Tiempo de espera agotado con el backend');
+    } on http.ClientException {
       return ResultadoApi.error('No se pudo conectar con el backend');
     } on FormatException {
       return ResultadoApi.error('Respuesta invalida del backend');

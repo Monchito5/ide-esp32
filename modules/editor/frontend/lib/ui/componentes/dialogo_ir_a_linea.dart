@@ -1,5 +1,6 @@
 // Archivo: modules/editor/frontend/lib/ui/componentes/dialogo_ir_a_linea.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 /// Cuadro de dialogo para la funcion "Go to Line" (Ir a la linea).
 ///
@@ -58,6 +59,7 @@ class _DialogoIrALineaState extends State<DialogoIrALinea> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return AlertDialog(
       title: const Text('Ir a la línea', style: TextStyle(fontSize: 16)),
       content: Column(
@@ -66,7 +68,7 @@ class _DialogoIrALineaState extends State<DialogoIrALinea> {
         children: [
           Text(
             'Línea actual: ${widget.lineaActual} (Rango disponible: 1 - ${widget.totalLineas})',
-            style: const TextStyle(fontSize: 12, color: Colors.grey),
+            style: TextStyle(fontSize: 12, color: tokens.textoSecundario),
           ),
           const SizedBox(height: 8),
           TextField(
