@@ -1,5 +1,6 @@
 // Archivo: modules/ayuda/frontend/lib/ui/vista_ayuda.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 import '../contenido/contenido_ayuda.dart';
 import 'centro_ayuda.dart';
@@ -14,15 +15,16 @@ class VistaAyuda extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Container(
-      color: Colors.white,
+      color: tokens.fondo,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          const Row(
+          Row(
             children: <Widget>[
-              LogoEsp32(tamano: 44),
-              SizedBox(width: 12),
+              const LogoEsp32(tamano: 44),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -30,17 +32,17 @@ class VistaAyuda extends StatelessWidget {
                     Text(
                       'Ayuda y documentación',
                       style: TextStyle(
-                        color: PaletaAyuda.texto,
+                        color: tokens.textoPrimario,
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.2,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
                       'ESP32 IDE v${ContenidoAyuda.version}',
                       style: TextStyle(
-                        color: PaletaAyuda.textoSutil,
+                        color: tokens.textoSecundario,
                         fontSize: 11,
                       ),
                     ),
@@ -78,15 +80,15 @@ class VistaAyuda extends StatelessWidget {
             alPresionar: () => mostrarAcercaDe(context),
           ),
           const SizedBox(height: 18),
-          const Divider(height: 1, color: PaletaAyuda.borde),
+          Divider(height: 1, color: tokens.bordeControl),
           const SizedBox(height: 14),
           Row(
             children: <Widget>[
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Enlaces rápidos',
                   style: TextStyle(
-                    color: PaletaAyuda.texto,
+                    color: tokens.textoPrimario,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
@@ -95,7 +97,7 @@ class VistaAyuda extends StatelessWidget {
               TextButton(
                 onPressed: () => mostrarCentroAyuda(context),
                 style: TextButton.styleFrom(
-                  foregroundColor: PaletaAyuda.azul,
+                  foregroundColor: tokens.primario,
                   padding: EdgeInsets.zero,
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -111,23 +113,23 @@ class VistaAyuda extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: PaletaAyuda.fondo,
+              color: tokens.superficie,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: PaletaAyuda.borde),
+              border: Border.all(color: tokens.bordeControl),
             ),
-            child: const Row(
+            child: Row(
               children: <Widget>[
                 Icon(
                   Icons.verified_user_outlined,
                   size: 16,
-                  color: PaletaAyuda.verde,
+                  color: tokens.exito,
                 ),
-                SizedBox(width: 8),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Software libre bajo licencia MIT · ${ContenidoAyuda.copyright}',
                     style: TextStyle(
-                      color: PaletaAyuda.textoSutil,
+                      color: tokens.textoSecundario,
                       fontSize: 10,
                       height: 1.35,
                     ),
@@ -157,7 +159,9 @@ class _AccionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Material(
+      color: tokens.superficie,
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         onTap: alPresionar,
@@ -166,11 +170,11 @@ class _AccionTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: PaletaAyuda.borde),
+            border: Border.all(color: tokens.bordeControl),
           ),
           child: Row(
             children: <Widget>[
-              Icon(icono, size: 18, color: PaletaAyuda.azul),
+              Icon(icono, size: 18, color: tokens.primario),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -178,26 +182,26 @@ class _AccionTile extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       titulo,
-                      style: const TextStyle(
-                        color: PaletaAyuda.texto,
+                      style: TextStyle(
+                        color: tokens.textoPrimario,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
                       detalle,
-                      style: const TextStyle(
-                        color: PaletaAyuda.textoSutil,
+                      style: TextStyle(
+                        color: tokens.textoSecundario,
                         fontSize: 10,
                       ),
                     ),
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.chevron_right,
                 size: 16,
-                color: Color(0xFF94A3B8),
+                color: tokens.textoSecundario,
               ),
             ],
           ),
@@ -214,6 +218,7 @@ class _EnlaceCompacto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return InkWell(
       onTap: () => abrirEnlaceExterno(context, enlace.url),
       borderRadius: BorderRadius.circular(6),
@@ -221,23 +226,23 @@ class _EnlaceCompacto extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
           children: <Widget>[
-            Icon(enlace.icono, size: 14, color: PaletaAyuda.textoSutil),
+            Icon(enlace.icono, size: 14, color: tokens.textoSecundario),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 enlace.titulo,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: PaletaAyuda.texto,
+                style: TextStyle(
+                  color: tokens.textoPrimario,
                   fontSize: 11.5,
                 ),
               ),
             ),
-            const Icon(
+            Icon(
               Icons.open_in_new,
               size: 12,
-              color: Color(0xFF94A3B8),
+              color: tokens.textoSecundario,
             ),
           ],
         ),

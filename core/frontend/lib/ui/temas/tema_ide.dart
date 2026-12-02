@@ -52,7 +52,7 @@ class TemaIde {
   static const Color colorConsola = Color(0xFF0D1218);
   static const Color colorTextoConsola = Color(0xFF3FB950);
 
-  /// Estilo monoespaciado con cifras tabulares (Seccion 4.5: evita que los numeros "bailen").
+  /// Estilo monoespaciado con cifras tabulares (evita que los numeros "bailen").
   static TextStyle estiloTabular({
     double fontSize = 12,
     Color? color,
@@ -94,6 +94,7 @@ class TemaIde {
       onError: t.esOscuro ? const Color(0xFF0F1419) : Colors.white,
       surface: t.superficie,
       onSurface: t.textoPrimario,
+      outline: t.bordeControl,
     );
 
     return ThemeData(
@@ -103,16 +104,69 @@ class TemaIde {
       scaffoldBackgroundColor: t.fondo,
       canvasColor: t.superficie,
       cardColor: t.superficie,
-      dividerColor: t.bordeControl.withOpacity(0.45),
+      dividerColor: t.bordeControl.withOpacity(0.5),
       focusColor: t.anilloFoco.withOpacity(0.28),
       fontFamily: 'Inter',
       fontFamilyFallback: const ['Segoe UI', 'Roboto', 'sans-serif'],
       visualDensity: VisualDensity.compact,
       extensions: <ThemeExtension<dynamic>>[t],
+      iconTheme: IconThemeData(color: t.textoPrimario),
       appBarTheme: AppBarTheme(
         backgroundColor: t.superficie,
         foregroundColor: t.textoPrimario,
+        iconTheme: IconThemeData(color: t.textoPrimario),
         elevation: 0,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: t.superficieElevada,
+        surfaceTintColor: t.superficieElevada,
+        textStyle: TextStyle(color: t.textoPrimario, fontSize: 13),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: t.bordeControl),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: t.superficieElevada,
+        contentTextStyle: TextStyle(color: t.textoPrimario, fontSize: 12.5),
+        actionTextColor: t.primario,
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: t.superficieElevada,
+        selectedColor: t.primario.withOpacity(0.22),
+        side: BorderSide(color: t.bordeControl.withOpacity(0.7)),
+        labelStyle: TextStyle(color: t.textoPrimario, fontSize: 11.5),
+        secondaryLabelStyle: TextStyle(color: t.textoPrimario, fontSize: 11.5),
+        checkmarkColor: t.primario,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: t.primario,
+          foregroundColor: t.sobrePrimario,
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: t.superficieElevada,
+          foregroundColor: t.textoPrimario,
+          side: BorderSide(color: t.bordeControl.withOpacity(0.7)),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: t.textoPrimario,
+          side: BorderSide(color: t.bordeControl),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: t.primario,
+        ),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: t.primario,
+        unselectedLabelColor: t.textoSecundario,
+        indicatorColor: t.primario,
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: t.superficieElevada,

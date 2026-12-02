@@ -6,6 +6,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../temas/tema_ide.dart';
+import '../temas/tokens_ide.dart';
+
 /// Muestra individual multicanal para el Plotter Serie.
 class MuestraPlotter {
   const MuestraPlotter({
@@ -35,15 +38,6 @@ class PanelPlotterSerie extends StatefulWidget {
 }
 
 class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
-  static const List<Color> _paletaCanales = [
-    Color(0xFF00E5FF),
-    Color(0xFFFFCA28),
-    Color(0xFF69F0AE),
-    Color(0xFFFF5252),
-    Color(0xFFE040FB),
-    Color(0xFFFF9100),
-  ];
-
   final TextEditingController _yMinCtrl = TextEditingController(text: '0');
   final TextEditingController _yMaxCtrl = TextEditingController(text: '100');
 
@@ -53,6 +47,7 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
   int _ventanaMuestras = 60;
   bool _escalaAuto = true;
   bool _enVivo = false;
+  bool _sincronizando = false;
   int _ultimoSeq = 0;
   int _pasoDemo = 0;
   Timer? _timerEnVivo;
@@ -95,6 +90,8 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
   }
 
   Future<void> _sincronizarDesdeBackend() async {
+    if (_sincronizando) return;
+    _sincronizando = true;
     try {
       final uri =
           Uri.parse('${widget.apiBase}/herramientas/plotter/muestras').replace(
@@ -137,6 +134,8 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
       });
     } catch (_) {
       // Silencioso si el backend aun no tiene muestras activas.
+    } finally {
+      _sincronizando = false;
     }
   }
 
@@ -190,14 +189,22 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
         }
         _muestras.add(MuestraPlotter(seq: _ultimoSeq, canales: muestra));
       }
+      if (_muestras.length > 500) {
+        _muestras.removeRange(0, _muestras.length - 500);
+      }
     });
     widget.onLogIde?.call('Muestras multicanal añadidas al Plotter Serie.');
   }
 
-  Color _colorCanal(int idx) => _paletaCanales[idx % _paletaCanales.length];
+  Color _colorCanal(TokensIde tokens, int idx) {
+    final paleta = tokens.paletaCanalesPlotter;
+    return paleta[idx % paleta.length];
+  }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
+    final paleta = tokens.paletaCanalesPlotter;
     final ventanaVisible = _muestras.length > _ventanaMuestras
         ? _muestras.sublist(_muestras.length - _ventanaMuestras)
         : _muestras;
@@ -206,23 +213,26 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
     final yMaxManual = double.tryParse(_yMaxCtrl.text.trim()) ?? 100.0;
 
     return Container(
-      color: const Color(0xFFF6F8FA),
+      color: tokens.fondo,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            color: Colors.white,
+            color: tokens.superficie,
             child: Wrap(
               spacing: 8,
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Icon(Icons.show_chart,
-                    size: 18, color: Color(0xFF1E3A5F)),
-                const Text(
+                Icon(Icons.show_chart, size: 18, color: tokens.primario),
+                Text(
                   'Plotter Serie Multicanal',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: tokens.textoPrimario,
+                  ),
                 ),
                 FilterChip(
                   key: const Key('plotter_chip_en_vivo'),
@@ -316,7 +326,7 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
           if (_canalesDetectados.isNotEmpty)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              color: Colors.grey.shade100,
+              color: tokens.superficieElevada,
               child: Wrap(
                 spacing: 8,
                 runSpacing: 4,
@@ -335,11 +345,14 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
                         return FilterChip(
                           key: Key('plotter_canal_$nombre'),
                           avatar: CircleAvatar(
-                            backgroundColor: _colorCanal(i),
+                            backgroundColor: _colorCanal(tokens, i),
                             radius: 5,
                           ),
                           label: Text(etiqueta,
-                              style: const TextStyle(fontSize: 11)),
+                              style: TemaIde.estiloTabular(
+                                fontSize: 11,
+                                color: tokens.textoPrimario,
+                              )),
                           selected: visible,
                           visualDensity: VisualDensity.compact,
                           onSelected: (sel) {
@@ -357,41 +370,44 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
                 ],
               ),
             ),
-          const Divider(height: 1),
+          Divider(height: 1, color: tokens.bordeControl),
           Expanded(
             child: Container(
               margin: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: const Color(0xFF10161D),
+                color: tokens.lienzo,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.blueGrey.shade800),
+                border: Border.all(color: tokens.bordeControl),
               ),
               child: ventanaVisible.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
                         'Sin muestras numéricas aún.\nEnvía tramas tipo "temp:25.4,hum:60.1" o pulsa "Capturar / Demo".',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white54,
-                          fontFamily: 'monospace',
+                        style: TemaIde.estiloTabular(
+                          color: tokens.textoSecundario,
                           fontSize: 12,
                         ),
                       ),
                     )
                   : ClipRRect(
                       borderRadius: BorderRadius.circular(6),
-                      child: CustomPaint(
-                        key: const Key('plotter_canvas'),
-                        painter: _PlotterMultiCanalPainter(
-                          muestras: ventanaVisible,
-                          canalesOrdenados: _canalesDetectados,
-                          canalesOcultos: _canalesOcultos,
-                          paleta: _paletaCanales,
-                          escalaAuto: _escalaAuto,
-                          yMinManual: yMinManual,
-                          yMaxManual: yMaxManual,
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          key: const Key('plotter_canvas'),
+                          painter: _PlotterMultiCanalPainter(
+                            muestras: ventanaVisible,
+                            canalesOrdenados:
+                                List<String>.of(_canalesDetectados),
+                            canalesOcultos: Set<String>.of(_canalesOcultos),
+                            paleta: paleta,
+                            tokens: tokens,
+                            escalaAuto: _escalaAuto,
+                            yMinManual: yMinManual,
+                            yMaxManual: yMaxManual,
+                          ),
+                          child: const SizedBox.expand(),
                         ),
-                        child: const SizedBox.expand(),
                       ),
                     ),
             ),
@@ -408,6 +424,7 @@ class _PlotterMultiCanalPainter extends CustomPainter {
     required this.canalesOrdenados,
     required this.canalesOcultos,
     required this.paleta,
+    required this.tokens,
     required this.escalaAuto,
     required this.yMinManual,
     required this.yMaxManual,
@@ -417,6 +434,7 @@ class _PlotterMultiCanalPainter extends CustomPainter {
   final List<String> canalesOrdenados;
   final Set<String> canalesOcultos;
   final List<Color> paleta;
+  final TokensIde tokens;
   final bool escalaAuto;
   final double yMinManual;
   final double yMaxManual;
@@ -462,7 +480,7 @@ class _PlotterMultiCanalPainter extends CustomPainter {
     }
 
     final gridPaint = Paint()
-      ..color = const Color(0xFF263238)
+      ..color = tokens.cuadricula
       ..strokeWidth = 1.0;
 
     const int divisionesY = 4;
@@ -476,16 +494,22 @@ class _PlotterMultiCanalPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: valorEtiqueta.toStringAsFixed(1),
-          style: const TextStyle(
-            color: Colors.white54,
+          style: TemaIde.estiloTabular(
+            color: tokens.textoSecundario,
             fontSize: 10,
-            fontFamily: 'monospace',
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: padIzq - 4);
       tp.paint(canvas, Offset(padIzq - tp.width - 4, y - tp.height / 2));
+      tp.dispose();
     }
+
+    final trazoPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..isAntiAlias = true;
+    final puntoPaint = Paint()..style = PaintingStyle.fill;
 
     final total = muestras.length;
     for (int cIdx = 0; cIdx < canalesOrdenados.length; cIdx++) {
@@ -493,11 +517,8 @@ class _PlotterMultiCanalPainter extends CustomPainter {
       if (canalesOcultos.contains(canal)) continue;
 
       final color = paleta[cIdx % paleta.length];
-      final trazoPaint = Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
-        ..isAntiAlias = true;
+      trazoPaint.color = color;
+      puntoPaint.color = color;
 
       final path = Path();
       bool iniciado = false;
@@ -524,16 +545,24 @@ class _PlotterMultiCanalPainter extends CustomPainter {
       if (iniciado) {
         canvas.drawPath(path, trazoPaint);
         if (ultimoPunto != null) {
-          canvas.drawCircle(
-            ultimoPunto,
-            3.2,
-            Paint()..color = color,
-          );
+          canvas.drawCircle(ultimoPunto, 3.2, puntoPaint);
         }
       }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _PlotterMultiCanalPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _PlotterMultiCanalPainter oldDelegate) {
+    final int ultimoSeqNuevo = muestras.isNotEmpty ? muestras.last.seq : 0;
+    final int ultimoSeqAnterior =
+        oldDelegate.muestras.isNotEmpty ? oldDelegate.muestras.last.seq : 0;
+    return oldDelegate.muestras.length != muestras.length ||
+        ultimoSeqAnterior != ultimoSeqNuevo ||
+        oldDelegate.canalesOcultos.length != canalesOcultos.length ||
+        oldDelegate.canalesOrdenados.length != canalesOrdenados.length ||
+        oldDelegate.escalaAuto != escalaAuto ||
+        oldDelegate.yMinManual != yMinManual ||
+        oldDelegate.yMaxManual != yMaxManual ||
+        oldDelegate.tokens != tokens;
+  }
 }

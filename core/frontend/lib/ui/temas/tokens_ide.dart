@@ -8,10 +8,10 @@ enum ModoTemaIde {
   altoContraste,
 }
 
-/// Tokens visuales propios del IDE (Seccion 4 de ESTRATEGIA_FRONTEND_UIUX_V2_FLUTTER.md).
+/// Tokens visuales propios del IDE (Paleta "Circuito" WCAG 2.2 AA).
 ///
 /// Provee los colores de superficie, texto, foco, estados, lienzo del simulador,
-/// niveles logicos de senal y colores de cable compatibles con Wokwi.
+/// niveles logicos de senal, colores de cable y sintaxis de codigo por tema.
 @immutable
 class TokensIde extends ThemeExtension<TokensIde> {
   const TokensIde({
@@ -38,6 +38,14 @@ class TokensIde extends ThemeExtension<TokensIde> {
     required this.pinSinConectar,
     required this.esOscuro,
     this.grosorAnilloFoco = 2.0,
+    required this.sintaxisPalabraClave,
+    required this.sintaxisTipo,
+    required this.sintaxisBuiltin,
+    required this.sintaxisCadena,
+    required this.sintaxisNumero,
+    required this.sintaxisComentario,
+    required this.sintaxisDirectiva,
+    required this.sintaxisTexto,
   });
 
   final Color fondo;
@@ -65,13 +73,22 @@ class TokensIde extends ThemeExtension<TokensIde> {
   final bool esOscuro;
   final double grosorAnilloFoco;
 
+  final Color sintaxisPalabraClave;
+  final Color sintaxisTipo;
+  final Color sintaxisBuiltin;
+  final Color sintaxisCadena;
+  final Color sintaxisNumero;
+  final Color sintaxisComentario;
+  final Color sintaxisDirectiva;
+  final Color sintaxisTexto;
+
   Color get superficiePrimaria => superficie;
   Color get superficieSecundaria => superficieElevada;
   Color get borde => bordeControl;
   Color get acento => primario;
   Color get acentoSecundario => secundario;
 
-  /// Paleta "Circuito" oscura predeterminada (Seccion 4.1 y 4.3, contraste WCAG 2.2 AA).
+  /// Paleta "Circuito" oscura predeterminada (WCAG 2.2 AA).
   static const TokensIde oscuro = TokensIde(
     fondo: Color(0xFF0F1419),
     superficie: Color(0xFF161C24),
@@ -96,36 +113,52 @@ class TokensIde extends ThemeExtension<TokensIde> {
     pinSinConectar: Color(0xFF9FB0C0),
     esOscuro: true,
     grosorAnilloFoco: 2.0,
+    sintaxisPalabraClave: Color(0xFFD2A8FF),
+    sintaxisTipo: Color(0xFF56D4DD),
+    sintaxisBuiltin: Color(0xFFF2CC60),
+    sintaxisCadena: Color(0xFFFFA657),
+    sintaxisNumero: Color(0xFF7EE787),
+    sintaxisComentario: Color(0xFF8B949E),
+    sintaxisDirectiva: Color(0xFF79C0FF),
+    sintaxisTexto: Color(0xFFE6EDF3),
   );
 
-  /// Paleta "Circuito" clara (Seccion 4.2 y 4.3, contraste WCAG 2.2 AA).
+  /// Paleta "Circuito" clara (WCAG 2.2 AA).
   static const TokensIde claro = TokensIde(
     fondo: Color(0xFFF7F9FB),
     superficie: Color(0xFFFFFFFF),
     superficieElevada: Color(0xFFEEF2F6),
-    bordeControl: Color(0xFF7C8B9B),
+    bordeControl: Color(0xFF6B7B8C),
     textoPrimario: Color(0xFF1B2430),
-    textoSecundario: Color(0xFF4A5A6B),
+    textoSecundario: Color(0xFF435364),
     primario: Color(0xFF0B6FA4),
     sobrePrimario: Color(0xFFFFFFFF),
     secundario: Color(0xFF8A5A00),
     exito: Color(0xFF1A7F37),
-    advertencia: Color(0xFF9A6700),
+    advertencia: Color(0xFF8A5800),
     error: Color(0xFFCF222E),
     anilloFoco: Color(0xFF7A4E00),
     lienzo: Color(0xFFEEF2F6),
     cuadricula: Color(0xFFD0D7DE),
     senalAlta: Color(0xFF1A7F37),
     senalBaja: Color(0xFF0B6FA4),
-    senalFlotante: Color(0xFF9A6700),
+    senalFlotante: Color(0xFF8A5800),
     senalConflicto: Color(0xFFCF222E),
     seleccion: Color(0xFF7A4E00),
-    pinSinConectar: Color(0xFF4A5A6B),
+    pinSinConectar: Color(0xFF435364),
     esOscuro: false,
     grosorAnilloFoco: 2.0,
+    sintaxisPalabraClave: Color(0xFF8250DF),
+    sintaxisTipo: Color(0xFF0550AE),
+    sintaxisBuiltin: Color(0xFF953800),
+    sintaxisCadena: Color(0xFF0A3069),
+    sintaxisNumero: Color(0xFF116329),
+    sintaxisComentario: Color(0xFF57606A),
+    sintaxisDirectiva: Color(0xFF0B6FA4),
+    sintaxisTexto: Color(0xFF1B2430),
   );
 
-  /// Variante de Alto Contraste (Seccion 8.5: bordes >= 7:1 y anillo de foco de 3 px).
+  /// Variante de Alto Contraste (bordes >= 7:1 y anillo de foco de 3 px).
   static const TokensIde altoContraste = TokensIde(
     fondo: Color(0xFF000000),
     superficie: Color(0xFF0A0E14),
@@ -150,12 +183,39 @@ class TokensIde extends ThemeExtension<TokensIde> {
     pinSinConectar: Color(0xFFFFFFFF),
     esOscuro: true,
     grosorAnilloFoco: 3.0,
+    sintaxisPalabraClave: Color(0xFFFF94FF),
+    sintaxisTipo: Color(0xFF7CEEFF),
+    sintaxisBuiltin: Color(0xFFFFE066),
+    sintaxisCadena: Color(0xFFFFB870),
+    sintaxisNumero: Color(0xFF70FF85),
+    sintaxisComentario: Color(0xFFC8D1DC),
+    sintaxisDirectiva: Color(0xFF80D8FF),
+    sintaxisTexto: Color(0xFFFFFFFF),
   );
 
   /// Obtiene la instancia activa de [TokensIde] desde el contexto, con fallback seguro.
   static TokensIde of(BuildContext context) {
     return Theme.of(context).extension<TokensIde>() ?? oscuro;
   }
+
+  /// Colores de canales del Plotter Serie ajustados al contraste del fondo de grafica.
+  List<Color> get paletaCanalesPlotter => esOscuro
+      ? const <Color>[
+          Color(0xFF38BDF8),
+          Color(0xFFFFD166),
+          Color(0xFF56F06A),
+          Color(0xFFFF7B72),
+          Color(0xFFE088FF),
+          Color(0xFFFF9F43),
+        ]
+      : const <Color>[
+          Color(0xFF0B6FA4),
+          Color(0xFF9A6700),
+          Color(0xFF1A7F37),
+          Color(0xFFCF222E),
+          Color(0xFF8250DF),
+          Color(0xFFB45309),
+        ];
 
   /// Devuelve el color de cable ajustado por tema (compatible con nombres de Wokwi).
   Color colorCable(String nombre) {
@@ -218,7 +278,7 @@ class TokensIde extends ThemeExtension<TokensIde> {
         case 'gray':
         case 'gris':
         default:
-          return const Color(0xFF64748B);
+          return const Color(0xFF475569);
       }
     }
   }
@@ -248,6 +308,14 @@ class TokensIde extends ThemeExtension<TokensIde> {
     Color? pinSinConectar,
     bool? esOscuro,
     double? grosorAnilloFoco,
+    Color? sintaxisPalabraClave,
+    Color? sintaxisTipo,
+    Color? sintaxisBuiltin,
+    Color? sintaxisCadena,
+    Color? sintaxisNumero,
+    Color? sintaxisComentario,
+    Color? sintaxisDirectiva,
+    Color? sintaxisTexto,
   }) {
     return TokensIde(
       fondo: fondo ?? this.fondo,
@@ -273,6 +341,14 @@ class TokensIde extends ThemeExtension<TokensIde> {
       pinSinConectar: pinSinConectar ?? this.pinSinConectar,
       esOscuro: esOscuro ?? this.esOscuro,
       grosorAnilloFoco: grosorAnilloFoco ?? this.grosorAnilloFoco,
+      sintaxisPalabraClave: sintaxisPalabraClave ?? this.sintaxisPalabraClave,
+      sintaxisTipo: sintaxisTipo ?? this.sintaxisTipo,
+      sintaxisBuiltin: sintaxisBuiltin ?? this.sintaxisBuiltin,
+      sintaxisCadena: sintaxisCadena ?? this.sintaxisCadena,
+      sintaxisNumero: sintaxisNumero ?? this.sintaxisNumero,
+      sintaxisComentario: sintaxisComentario ?? this.sintaxisComentario,
+      sintaxisDirectiva: sintaxisDirectiva ?? this.sintaxisDirectiva,
+      sintaxisTexto: sintaxisTexto ?? this.sintaxisTexto,
     );
   }
 
@@ -305,6 +381,17 @@ class TokensIde extends ThemeExtension<TokensIde> {
       esOscuro: t < 0.5 ? esOscuro : other.esOscuro,
       grosorAnilloFoco:
           grosorAnilloFoco + (other.grosorAnilloFoco - grosorAnilloFoco) * t,
+      sintaxisPalabraClave:
+          Color.lerp(sintaxisPalabraClave, other.sintaxisPalabraClave, t)!,
+      sintaxisTipo: Color.lerp(sintaxisTipo, other.sintaxisTipo, t)!,
+      sintaxisBuiltin: Color.lerp(sintaxisBuiltin, other.sintaxisBuiltin, t)!,
+      sintaxisCadena: Color.lerp(sintaxisCadena, other.sintaxisCadena, t)!,
+      sintaxisNumero: Color.lerp(sintaxisNumero, other.sintaxisNumero, t)!,
+      sintaxisComentario:
+          Color.lerp(sintaxisComentario, other.sintaxisComentario, t)!,
+      sintaxisDirectiva:
+          Color.lerp(sintaxisDirectiva, other.sintaxisDirectiva, t)!,
+      sintaxisTexto: Color.lerp(sintaxisTexto, other.sintaxisTexto, t)!,
     );
   }
 }

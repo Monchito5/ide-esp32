@@ -3,6 +3,7 @@
 library ide_core;
 
 export 'nucleo/acciones_ayuda.dart';
+export 'nucleo/estado_espacio_trabajo.dart';
 export 'nucleo/modulo_ide.dart';
 export 'nucleo/registro_modulos.dart';
 export 'ui/componentes/dialogos_flasheo.dart';

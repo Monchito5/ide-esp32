@@ -109,6 +109,11 @@ class PintorCablesCircuito extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final trazoPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
     for (final cable in diagrama.cables) {
       final p1 = _resolverEndpoint(cable.desde);
       final p2 = _resolverEndpoint(cable.hasta);
@@ -132,46 +137,37 @@ class PintorCablesCircuito extends CustomPainter {
         ..lineTo(p2.dx, p2.dy);
 
       if (enRedActiva || enCorto) {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = colorBase.withOpacity(0.28)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 7.0
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round,
-        );
+        trazoPaint
+          ..color = colorBase.withOpacity(0.28)
+          ..strokeWidth = 7.0;
+        canvas.drawPath(path, trazoPaint);
       }
 
       // Borde de 1 px para cable negro sobre lienzo oscuro (Seccion 4.3)
       if (tokens.esOscuro &&
           (cable.color.toLowerCase() == 'black' ||
               cable.color.toLowerCase() == 'negro')) {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = const Color(0xFF9FB0C0)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 4.2
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round,
-        );
+        trazoPaint
+          ..color = const Color(0xFF9FB0C0)
+          ..strokeWidth = 4.2;
+        canvas.drawPath(path, trazoPaint);
       }
 
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = colorBase
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = enRedActiva ? 3.4 : 2.6
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
+      trazoPaint
+        ..color = colorBase
+        ..strokeWidth = enRedActiva ? 3.4 : 2.6;
+      canvas.drawPath(path, trazoPaint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant PintorCablesCircuito oldDelegate) => true;
+  bool shouldRepaint(covariant PintorCablesCircuito oldDelegate) {
+    return oldDelegate.diagrama != diagrama ||
+        oldDelegate.tokens != tokens ||
+        oldDelegate.idCableSeleccionado != idCableSeleccionado ||
+        oldDelegate.redResaltada.length != redResaltada.length ||
+        oldDelegate.pinesEnCorto.length != pinesEnCorto.length;
+  }
 }
 
 /// Representacion visual interactiva de una parte del circuito con RepaintBoundary y SemanticaParte.
@@ -480,15 +476,15 @@ class WidgetParteCircuito extends StatelessWidget {
               color: ledOn
                   ? colorLed.withOpacity(math.max(0.35, duty))
                   : colorLed.withOpacity(0.22),
-              border: Border.all(color: Colors.white70, width: 1.2),
+              border: Border.all(color: tokens.bordeControl, width: 1.2),
             ),
             alignment: Alignment.center,
             child: Text(
               ledOn ? '1' : '0',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.bold,
-                color: Colors.black,
+                color: ledOn ? tokens.sobrePrimario : tokens.textoPrimario,
               ),
             ),
           ),

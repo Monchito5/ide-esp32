@@ -1,6 +1,7 @@
 // Archivo: modules/ayuda/frontend/lib/ui/dialogo_licencias.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:ide_core/ide_core.dart';
 
 import '../contenido/contenido_ayuda.dart';
 import 'componentes.dart';
@@ -33,11 +34,15 @@ class DialogoLicencias extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      backgroundColor: Colors.white,
-      surfaceTintColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      backgroundColor: tokens.superficie,
+      surfaceTintColor: tokens.superficie,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: tokens.bordeControl),
+      ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
@@ -55,12 +60,12 @@ class DialogoLicencias extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Text(
+                  Text(
                     'El proyecto ESP32 IDE se distribuye bajo la licencia MIT. '
                     'Puedes usar, modificar y compartir el código siempre que '
                     'conserves el aviso de copyright.',
                     style: TextStyle(
-                      color: PaletaAyuda.textoSutil,
+                      color: tokens.textoSecundario,
                       fontSize: 12.5,
                       height: 1.45,
                     ),
@@ -70,31 +75,29 @@ class DialogoLicencias extends StatelessWidget {
                     height: 290,
                     width: double.infinity,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A),
+                      color: tokens.lienzo,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFF1E293B)),
+                      border: Border.all(color: tokens.bordeControl),
                     ),
-                    child: const SingleChildScrollView(
-                      padding: EdgeInsets.all(14),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(14),
                       child: SelectableText(
                         ContenidoAyuda.licencia,
-                        style: TextStyle(
-                          color: Color(0xFFE2E8F0),
-                          fontFamily: 'monospace',
+                        style: TemaIde.estiloTabular(
+                          color: tokens.textoPrimario,
                           fontSize: 11.5,
-                          height: 1.55,
-                        ),
+                        ).copyWith(height: 1.55),
                       ),
                     ),
                   ),
                   const SizedBox(height: 16),
                   Row(
                     children: <Widget>[
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Copyright © 2026',
                           style: TextStyle(
-                            color: PaletaAyuda.textoSutil,
+                            color: tokens.textoSecundario,
                             fontSize: 11.5,
                           ),
                         ),

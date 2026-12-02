@@ -80,6 +80,8 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   int _tabDockInferior = 0;
 
   double _tiempoSimuladoSeg = 0.0;
+  final ValueNotifier<double> _tiempoSimuladoNotifier =
+      ValueNotifier<double>(0.0);
   Timer? _timerRelojSimulacion;
   int _contadorIdParte = 10;
   int _contadorIdCable = 20;
@@ -114,6 +116,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   @override
   void dispose() {
     _timerRelojSimulacion?.cancel();
+    _tiempoSimuladoNotifier.dispose();
     _estadoSenales.dispose();
     _vistaCtrl.dispose();
     _buscarParteCtrl.dispose();
@@ -158,6 +161,17 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   }
 
   void _recalcularSenales() {
+    final clavesActivas = <String>{};
+    for (final p in _diagrama.partes) {
+      for (final pin in CatalogoPartes.obtener(p.tipo).pines) {
+        clavesActivas.add('${p.id}:${pin.nombre}');
+      }
+    }
+    for (final c in _diagrama.cables) {
+      clavesActivas.add(c.desde);
+      clavesActivas.add(c.hasta);
+    }
+    _estadoSenales.sincronizarClaves(clavesActivas);
     _estadoSenales.propagarDesdeDiagrama(
       diagrama: _diagrama,
       pinesMcuActivos: _pinesMcuActivos,
@@ -191,12 +205,11 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
       if (!mounted || _estadoEjecucion != EstadoEjecucionSimulador.ejecutando) {
         return;
       }
-      setState(() {
-        _tiempoSimuladoSeg += 0.5 * _diagrama.velocidad;
-        final actual = _pinesMcuActivos['esp:GPIO2'] ?? NivelSenal.bajo;
-        _pinesMcuActivos['esp:GPIO2'] =
-            actual == NivelSenal.alto ? NivelSenal.bajo : NivelSenal.alto;
-      });
+      _tiempoSimuladoSeg += 0.5 * _diagrama.velocidad;
+      final actual = _pinesMcuActivos['esp:GPIO2'] ?? NivelSenal.bajo;
+      _pinesMcuActivos['esp:GPIO2'] =
+          actual == NivelSenal.alto ? NivelSenal.bajo : NivelSenal.alto;
+      _tiempoSimuladoNotifier.value = _tiempoSimuladoSeg;
       _recalcularSenales();
     });
   }
@@ -214,6 +227,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
           ? EstadoEjecucionSimulador.sinFirmware
           : EstadoEjecucionSimulador.detenido;
       _tiempoSimuladoSeg = 0.0;
+      _tiempoSimuladoNotifier.value = 0.0;
       _pinesMcuActivos.updateAll((_, __) => NivelSenal.bajo);
       _pulsadoresPresionados.clear();
     });
@@ -354,80 +368,84 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
     final ctrl = TextEditingController(text: jsonInicial);
     String? errorImportacion;
 
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('Proyecto diagram.json (Compatible con Wokwi)'),
-          content: SizedBox(
-            width: 560,
-            height: 340,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Puedes copiar este diagram.json para Wokwi o pegar un proyecto externo para importarlo:',
-                  style: TextStyle(fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: TextField(
-                    controller: ctrl,
-                    maxLines: null,
-                    expands: true,
-                    style: TemaIde.estiloTabular(fontSize: 12),
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) => AlertDialog(
+            title: const Text('Proyecto diagram.json (Compatible con Wokwi)'),
+            content: SizedBox(
+              width: 560,
+              height: 340,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Puedes copiar este diagram.json para Wokwi o pegar un proyecto externo para importarlo:',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: ctrl,
+                      maxLines: null,
+                      expands: true,
+                      style: TemaIde.estiloTabular(fontSize: 12),
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                      ),
                     ),
                   ),
-                ),
-                if (errorImportacion != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    errorImportacion!,
-                    style: TextStyle(
-                      color: TokensIde.of(ctx).error,
-                      fontSize: 12,
+                  if (errorImportacion != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      errorImportacion!,
+                      style: TextStyle(
+                        color: TokensIde.of(ctx).error,
+                        fontSize: 12,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton.icon(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: ctrl.text));
-                Navigator.of(ctx).pop();
-              },
-              icon: const Icon(Icons.copy, size: 16),
-              label: const Text('Copiar JSON'),
-            ),
-            FilledButton.icon(
-              onPressed: () {
-                try {
-                  final importado =
-                      FormatoDiagramaWokwi.desdeJsonString(ctrl.text);
+            actions: [
+              TextButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: ctrl.text));
                   Navigator.of(ctx).pop();
-                  _cargarPlantilla(importado, 'diagram.json importado');
-                } catch (e) {
-                  setModalState(() {
-                    errorImportacion =
-                        'JSON inválido: verifique la estructura de parts y connections ($e)';
-                  });
-                }
-              },
-              icon: const Icon(Icons.file_upload, size: 16),
-              label: const Text('Importar Circuito'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cerrar'),
-            ),
-          ],
+                },
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('Copiar JSON'),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  try {
+                    final importado =
+                        FormatoDiagramaWokwi.desdeJsonString(ctrl.text);
+                    Navigator.of(ctx).pop();
+                    _cargarPlantilla(importado, 'diagram.json importado');
+                  } catch (e) {
+                    setModalState(() {
+                      errorImportacion =
+                          'JSON inválido: verifique la estructura de parts y connections ($e)';
+                    });
+                  }
+                },
+                icon: const Icon(Icons.file_upload, size: 16),
+                label: const Text('Importar Circuito'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cerrar'),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      ctrl.dispose();
+    }
   }
 
   @override
@@ -547,7 +565,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
             if (_mostrarDockInferior) ...[
               Divider(height: 1, color: tokens.bordeControl.withOpacity(0.4)),
               SizedBox(
-                height: 185,
+                height: 225,
                 child: _construirDockInferior(
                   tokens: tokens,
                   diagnosticos: diagnosticos,
@@ -584,7 +602,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                   (sinFirmware || enEjecucion) ? null : _iniciarSimulacion,
               style: FilledButton.styleFrom(
                 backgroundColor: tokens.exito,
-                foregroundColor: const Color(0xFF06222E),
+                foregroundColor: tokens.sobrePrimario,
                 visualDensity: VisualDensity.compact,
               ),
               icon: const Icon(Icons.play_arrow, size: 16),
@@ -743,21 +761,26 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                           : tokens.bordeControl),
                 ),
               ),
-              child: Text(
-                enEjecucion
-                    ? 'SIMULANDO · t=${_tiempoSimuladoSeg.toStringAsFixed(1)}s'
-                    : (sinFirmware
-                        ? 'Falta firmware: compile en Sketch o elija un archivo'
-                        : 'MODO EDICIÓN · ${_diagrama.partes.length} partes, ${_diagrama.cables.length} cables'),
-                style: TemaIde.estiloTabular(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: enEjecucion
-                      ? tokens.exito
-                      : (sinFirmware
-                          ? tokens.advertencia
-                          : tokens.textoPrimario),
-                ),
+              child: ValueListenableBuilder<double>(
+                valueListenable: _tiempoSimuladoNotifier,
+                builder: (context, tiempoSeg, _) {
+                  return Text(
+                    enEjecucion
+                        ? 'SIMULANDO · t=${tiempoSeg.toStringAsFixed(1)}s'
+                        : (sinFirmware
+                            ? 'Falta firmware: compile en Sketch o elija un archivo'
+                            : 'MODO EDICIÓN · ${_diagrama.partes.length} partes, ${_diagrama.cables.length} cables'),
+                    style: TemaIde.estiloTabular(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: enEjecucion
+                          ? tokens.exito
+                          : (sinFirmware
+                              ? tokens.advertencia
+                              : tokens.textoPrimario),
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -1048,25 +1071,29 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                     children: [
                       // Capa 1: Fondo y cuadricula de 9.6 px
                       Positioned.fill(
-                        child: CustomPaint(
-                          key: const Key('sim_lienzo_cuadricula'),
-                          painter: PintorCuadriculaCircuito(
-                            colorLienzo: tokens.lienzo,
-                            colorCuadricula: tokens.cuadricula,
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            key: const Key('sim_lienzo_cuadricula'),
+                            painter: PintorCuadriculaCircuito(
+                              colorLienzo: tokens.lienzo,
+                              colorCuadricula: tokens.cuadricula,
+                            ),
                           ),
                         ),
                       ),
                       // Capa 3: Cables ortogonales
                       Positioned.fill(
                         child: IgnorePointer(
-                          child: CustomPaint(
-                            key: const Key('sim_lienzo_cables'),
-                            painter: PintorCablesCircuito(
-                              diagrama: _diagrama,
-                              tokens: tokens,
-                              idCableSeleccionado: _idCableSeleccionado,
-                              redResaltada: redSeleccionada,
-                              pinesEnCorto: pinesCorto,
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              key: const Key('sim_lienzo_cables'),
+                              painter: PintorCablesCircuito(
+                                diagrama: _diagrama,
+                                tokens: tokens,
+                                idCableSeleccionado: _idCableSeleccionado,
+                                redResaltada: redSeleccionada,
+                                pinesEnCorto: pinesCorto,
+                              ),
                             ),
                           ),
                         ),
@@ -1340,6 +1367,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                     },
                   )
                 : TextFormField(
+                    key: ValueKey('${parte.id}_${attr.clave}'),
                     initialValue:
                         parte.attrs[attr.clave] ?? attr.valorPredeterminado,
                     decoration: InputDecoration(labelText: attr.etiqueta),
@@ -1563,6 +1591,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                         apiBase: widget.apiBaseUrl,
                         puertoSugerido: 'VIRTUAL',
                         modoSimulacion: true,
+                        compacto: true,
                       )
                     : ListView.builder(
                         padding: const EdgeInsets.all(8),
