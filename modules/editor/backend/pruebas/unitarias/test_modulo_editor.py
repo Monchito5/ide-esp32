@@ -1,17 +1,13 @@
-"""Pruebas unitarias del modulo Editor (Equipo Rojo)."""
+"""Pruebas unitarias aisladas del modulo Editor (Equipo Rojo)."""
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from editor_backend.controllers.config_controller import (
-    actualizar_configuracion,
-    obtener_configuracion,
-)
+import editor_backend.controllers.config_controller as config_ctrl
+import editor_backend.controllers.search_controller as search_ctrl
+import pytest
 from editor_backend.controllers.format_controller import formatear_codigo_cpp
-from editor_backend.controllers.search_controller import (
-    buscar_en_archivos,
-    reemplazar_en_archivos,
-)
 from editor_backend.models import (
     CoincidenciaArchivo,
     ConfiguracionEditor,
@@ -19,6 +15,23 @@ from editor_backend.models import (
 )
 from editor_backend.modulo import NOMBRE_MODULO, VERSION_MODULO
 from editor_backend.routes import router
+
+import ide_core.db.connection as db_conn
+
+
+@pytest.fixture(autouse=True)
+def _aislar_entorno_editor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Aisla BD SQLite, configuracion en memoria y raiz de archivos por prueba."""
+    ruta_orig = db_conn.RUTA_BD
+    pool_orig = db_conn._POOL_ACTIVO
+    monkeypatch.setattr(db_conn, "RUTA_BD", tmp_path / "unit_editor.db")
+    monkeypatch.setattr(db_conn, "_POOL_ACTIVO", False)
+    monkeypatch.setattr(search_ctrl, "DIRECTORIO_PROYECTOS_DEFECTO", tmp_path)
+    config_ctrl._configuracion_actual = ConfiguracionEditor()
+    yield
+    config_ctrl._configuracion_actual = ConfiguracionEditor()
+    db_conn.RUTA_BD = ruta_orig
+    db_conn._POOL_ACTIVO = pool_orig
 
 
 def test_modulo_identificado():
@@ -38,83 +51,90 @@ def test_models_configuracion():
     assert resumen.a_dict()["total_coincidencias"] == 1
 
 
-def test_formatear_codigo_cpp_basico():
-    codigo_desordenado = "void setup(){\nSerial.begin(115200);\n}"
-    resultado = formatear_codigo_cpp(codigo_desordenado, tab_size=2)
-    assert resultado["exitoso"] is True
-    assert "  Serial.begin(115200);" in resultado["codigo_formateado"]
-
-
-def test_formatear_codigo_vacio_y_comentarios_bloque():
-    vacio = formatear_codigo_cpp("   \n  ", tab_size=2)
-    assert vacio["exitoso"] is True
-
-    con_bloque = (
+def test_formatear_codigo_cpp_basico_y_comentarios_en_linea():
+    codigo = (
         "#include <stdio.h>\n"
-        "/* comentario\n"
-        "multilinea */\n"
+        "// ver /* nota que no abre bloque\n"
         "void app_main(void){\n"
-        "int led = 2;\n"
+        'if(true){\nprintf("{no cuenta}");\n}\n'
         "}\n"
     )
-    res = formatear_codigo_cpp(con_bloque, tab_size=2)
-    assert res["exitoso"] is True
-    assert "#include <stdio.h>" in res["codigo_formateado"]
-    assert "  int led = 2;" in res["codigo_formateado"]
+    resultado = formatear_codigo_cpp(codigo, tab_size=2)
+    assert resultado["exitoso"] is True
+    lineas = resultado["codigo_formateado"].splitlines()
+    assert lineas[0] == "#include <stdio.h>"
+    assert lineas[2] == "void app_main(void){"
+    assert lineas[3] == "  if(true){"
+    assert lineas[4] == '    printf("{no cuenta}");'
+    assert lineas[5] == "  }"
+    assert lineas[6] == "}"
 
 
-def test_busqueda_palabra_completa_y_archivos_control(tmp_path: Path):
-    archivo_objetivo = tmp_path / "main.c"
+def test_busqueda_palabra_completa_simbolos_y_sin_ruta_absoluta(tmp_path: Path):
+    archivo = tmp_path / "main.c"
     archivo_control = tmp_path / "control.c"
-    archivo_ignorado = tmp_path / "notas.bin"
-
-    archivo_objetivo.write_text(
-        "int led = 2;\nint led_pin = 4;\nbool enabled = true;\n",
-        encoding="utf-8",
+    archivo.write_bytes(
+        b"int led = 2;\nint led_pin = 4;\nbool enabled = true;\ncount++;\n"
     )
-    archivo_control.write_text("void otra_funcion(void) {}\n", encoding="utf-8")
-    archivo_ignorado.write_bytes(b"\x00\x01led\x02")
+    archivo_control.write_bytes(b"void otra_funcion(void) {}\n")
 
-    # Subcadena: coincide con led, led_pin y enabled (3 coincidencias)
-    res_parcial = buscar_en_archivos(
-        "led",
-        directorio=str(tmp_path),
-        palabra_completa=False,
+    # Palabra completa con identificador normal
+    res_exacta = search_ctrl.buscar_en_archivos(
+        "led", directorio=str(tmp_path), palabra_completa=True
     )
-    assert res_parcial["total_coincidencias"] == 3
-
-    # Palabra completa: solo coincide con el identificador exacto 'led' (1)
-    res_exacta = buscar_en_archivos(
-        "led",
-        directorio=str(tmp_path),
-        palabra_completa=True,
-    )
+    assert res_exacta["exitoso"] is True
     assert res_exacta["total_coincidencias"] == 1
-    assert res_exacta["archivos_con_coincidencias"] == 1
+    assert "ruta_absoluta" not in res_exacta["archivos"][0]
 
-    # Reemplazar solo palabra completa sin alterar led_pin, enabled ni control.c
-    reemp = reemplazar_en_archivos(
-        "led",
-        "gpio_led",
-        directorio=str(tmp_path),
-        palabra_completa=True,
+    # Palabra completa con simbolos no-palabra (M2: count++)
+    res_simbolo = search_ctrl.buscar_en_archivos(
+        "count++", directorio=str(tmp_path), palabra_completa=True
+    )
+    assert res_simbolo["total_coincidencias"] == 1
+
+    # Reemplazo preserva saltos de linea LF exactos (A8)
+    reemp = search_ctrl.reemplazar_en_archivos(
+        "led", "gpio_led", directorio=str(tmp_path), palabra_completa=True
     )
     assert reemp["exitoso"] is True
     assert reemp["archivos_modificados"] == 1
     assert reemp["total_reemplazos"] == 1
+    crudo = archivo.read_bytes()
+    assert b"\r\n" not in crudo
+    assert b"int gpio_led = 2;\nint led_pin = 4;\n" in crudo
+    assert archivo_control.read_bytes() == b"void otra_funcion(void) {}\n"
 
-    nuevo_texto = archivo_objetivo.read_text(encoding="utf-8")
-    assert "int gpio_led = 2;" in nuevo_texto
-    assert "int led_pin = 4;" in nuevo_texto
-    assert "bool enabled = true;" in nuevo_texto
-    assert archivo_control.read_text(encoding="utf-8") == "void otra_funcion(void) {}\n"
+
+def test_seguridad_directorio_termino_vacio_y_latin1(tmp_path: Path):
+    # C2: rechazo de directorio fuera del alcance permitido
+    fuera = tmp_path.parent
+    res_fuera = search_ctrl.buscar_en_archivos("int", directorio=str(fuera))
+    assert res_fuera["exitoso"] is False
+    assert "fuera del alcance" in res_fuera["error"].lower()
+
+    # C2: rechazo de termino solo espacios
+    res_espacios = search_ctrl.buscar_en_archivos("   ", directorio=str(tmp_path))
+    assert res_espacios["exitoso"] is False
+
+    # A8: directorio inexistente en reemplazo debe devolver exitoso=False
+    res_invalido = search_ctrl.reemplazar_en_archivos(
+        "int", "long", directorio=str(tmp_path / "no_existe")
+    )
+    assert res_invalido["exitoso"] is False
+
+    # A8: archivo Latin-1 no UTF-8 se omite limpiamente sin lanzar excepcion
+    latin1 = tmp_path / "legacy.c"
+    latin1.write_bytes(b"// ca\xf1on\nint x = 1;\n")
+    res_l1 = search_ctrl.buscar_en_archivos("int", directorio=str(tmp_path))
+    assert res_l1["exitoso"] is True
+    assert len(res_l1["archivos_omitidos"]) == 1
 
 
 def test_reemplazo_con_secuencias_escape_c(tmp_path: Path):
     archivo = tmp_path / "log.c"
-    archivo.write_text('printf("hola");\n', encoding="utf-8")
+    archivo.write_bytes(b'printf("hola");\n')
 
-    reemp = reemplazar_en_archivos(
+    reemp = search_ctrl.reemplazar_en_archivos(
         'printf("hola");',
         r'printf("hola\n\t%d", 1);',
         directorio=str(tmp_path),
@@ -142,7 +162,7 @@ def test_rendimiento_archivo_grande_tc026(tmp_path: Path):
     assert duracion_fmt_ms < 1000.0
 
     t1 = time.perf_counter()
-    res_busq = buscar_en_archivos(
+    res_busq = search_ctrl.buscar_en_archivos(
         "muestra_1999", directorio=str(tmp_path), palabra_completa=True
     )
     duracion_busq_ms = (time.perf_counter() - t1) * 1000.0
@@ -151,19 +171,24 @@ def test_rendimiento_archivo_grande_tc026(tmp_path: Path):
     assert duracion_busq_ms < 1000.0
 
 
-def test_controlador_configuracion():
-    cfg = obtener_configuracion()
-    assert "tamanio_fuente" in cfg
+def test_configuracion_concurrencia_sqlite_singleton():
+    db_conn.init_pool()
+    db_conn.aplicar_esquemas_completos()
 
-    actualizado = actualizar_configuracion(
-        {"tamanio_fuente": 18, "tema_editor": "dracula"}
-    )
-    assert actualizado["exitoso"] is True
-    assert actualizado["configuracion"]["tamanio_fuente"] == 18
-    assert actualizado["configuracion"]["tema_editor"] == "dracula"
+    def _actualizar(valor: int):
+        return config_ctrl.actualizar_configuracion(
+            {"tamanio_fuente": 10 + (valor % 10)}
+        )
 
-    # Restaurar valor predeterminado
-    actualizar_configuracion({"tamanio_fuente": 14, "tema_editor": "monokai"})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        resultados = list(pool.map(_actualizar, range(24)))
+
+    assert all(r["exitoso"] and r["persistido"] for r in resultados)
+    with db_conn.conexion() as conn:
+        total_filas = conn.execute(
+            "SELECT COUNT(*) FROM editor_configuracion"
+        ).fetchone()[0]
+    assert total_filas == 1
 
 
 def test_rutas_editor():

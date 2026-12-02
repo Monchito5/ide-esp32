@@ -12,11 +12,16 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   String portapapelesSimulado = '';
+  Duration retardoPortapapeles = Duration.zero;
 
   setUp(() {
     portapapelesSimulado = '';
+    retardoPortapapeles = Duration.zero;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (retardoPortapapeles > Duration.zero) {
+        await Future<void>.delayed(retardoPortapapeles);
+      }
       if (call.method == 'Clipboard.setData') {
         final args = call.arguments as Map<dynamic, dynamic>;
         portapapelesSimulado = (args['text'] as String?) ?? '';
@@ -62,7 +67,6 @@ void main() {
       editManager.undo();
       expect(controller.text, 'int led = 2;\nvoid setup() {}');
 
-      // Escritura manual agrupada por palabras
       controller.value = const TextEditingValue(
         text: 'int led = 2;\nvoid setup() {}\nint',
         selection: TextSelection.collapsed(offset: 32),
@@ -96,23 +100,32 @@ void main() {
       expect(controller.text, 'int led = 10;');
     });
 
-    test('TC-003..TC-005: Cut, Copy y Paste con portapapeles', () async {
+    test('TC-003..TC-005 + A1 + A3: Cut, Copy, Paste y sin foco', () async {
+      // A1: Paste sin foco previo (seleccion -1) agrega al final sin borrar
+      final stateSinFoco = EditorState(codigoInicial: 'abc');
+      portapapelesSimulado = 'X';
+      await stateSinFoco.editManager.paste();
+      expect(stateSinFoco.controller.text, 'abcX');
+      stateSinFoco.dispose();
+
+      // Copy conserva el documento
       controller.selection = const TextSelection(
         baseOffset: 0,
         extentOffset: 12,
       );
-
-      // Copy conserva el documento
       await editManager.copy();
       expect(portapapelesSimulado, 'int led = 2;');
       expect(controller.text, 'int led = 2;\nvoid setup() {}');
 
-      // Cut copia y retira solo la seleccion
-      await editManager.cut();
-      expect(portapapelesSimulado, 'int led = 2;');
+      // A3: Cut aplica mutacion sincronica aunque Clipboard tarde
+      retardoPortapapeles = const Duration(milliseconds: 20);
+      final futuroCut = editManager.cut();
       expect(controller.text, '\nvoid setup() {}');
+      await futuroCut;
+      expect(portapapelesSimulado, 'int led = 2;');
+      retardoPortapapeles = Duration.zero;
 
-      // Paste inserta en el cursor
+      // Paste inserta en cursor
       controller.selection = const TextSelection.collapsed(offset: 0);
       await editManager.paste();
       expect(controller.text, 'int led = 2;\nvoid setup() {}');
@@ -143,31 +156,31 @@ void main() {
       );
     });
 
-    test('TC-009, TC-010 / REQ-010: Comment y Uncomment en seleccion', () {
-      controller.text = 'int a = 1;\ndigitalWrite(LED, HIGH);\nint b = 2;';
-      controller.selection = const TextSelection(
-        baseOffset: 11,
-        extentOffset: 35,
-      );
-
-      editManager.toggleComment();
-      expect(
-        controller.text,
-        'int a = 1;\n// digitalWrite(LED, HIGH);\nint b = 2;',
-      );
-
-      controller.selection = const TextSelection(
-        baseOffset: 11,
-        extentOffset: 38,
+    test('TC-009, TC-010 + A2: Comment al inicio de linea y multilinea', () {
+      // A2: cursor al inicio de linea 2 (offset 4) comenta linea 2, no linea 1
+      controller.value = const TextEditingValue(
+        text: 'abc\ndef',
+        selection: TextSelection.collapsed(offset: 4),
       );
       editManager.toggleComment();
-      expect(
-        controller.text,
-        'int a = 1;\ndigitalWrite(LED, HIGH);\nint b = 2;',
+      expect(controller.text, 'abc\n// def');
+
+      // Segundo toggle inmediato descomenta la misma linea
+      editManager.toggleComment();
+      expect(controller.text, 'abc\ndef');
+
+      // Multilinea conserva seleccion para re-toggle
+      controller.value = const TextEditingValue(
+        text: 'int a = 1;\nint b = 2;\nint c = 3;',
+        selection: TextSelection(baseOffset: 0, extentOffset: 21),
       );
+      editManager.toggleComment();
+      expect(controller.text, '// int a = 1;\n// int b = 2;\nint c = 3;');
+      editManager.toggleComment();
+      expect(controller.text, 'int a = 1;\nint b = 2;\nint c = 3;');
     });
 
-    test('TC-011, TC-012 / REQ-011, REQ-012: Indent y limite cero', () {
+    test('TC-011, TC-012 + M12: Indent y tabs en Decrease Indent', () {
       controller.text = 'linea1\nlinea2';
       controller.selection = const TextSelection(
         baseOffset: 0,
@@ -183,41 +196,82 @@ void main() {
       // No produce sangria negativa ni elimina contenido
       editManager.decreaseIndent();
       expect(controller.text, 'linea1\nlinea2');
+
+      // M12: tabulacion inicial se remueve correctamente
+      controller.value = const TextEditingValue(
+        text: '\tint x;',
+        selection: TextSelection.collapsed(offset: 1),
+      );
+      editManager.decreaseIndent();
+      expect(controller.text, 'int x;');
     });
 
-    test('TC-013 / REQ-013: Auto Format aplica sangria por llaves', () {
-      controller.text =
-          '#include <stdio.h>\nvoid app_main(){\nprintf("ok");\n}';
+    test('TC-013 + M1: Auto Format respeta // /* y bloques', () {
+      controller.text = '#include <stdio.h>\n'
+          '// ver /* nota\n'
+          'void app_main(){\n'
+          'if(true){\n'
+          'printf("{ok}");\n'
+          '}\n'
+          '}';
       editManager.autoFormatLocal();
 
-      expect(controller.text.startsWith('#include <stdio.h>'), isTrue);
-      expect(controller.text.contains('  printf("ok");'), isTrue);
+      final lineas = controller.text.split('\n');
+      expect(lineas[0], '#include <stdio.h>');
+      expect(lineas[2], 'void app_main(){');
+      expect(lineas[3], '  if(true){');
+      expect(lineas[4], '    printf("{ok}");');
+      expect(lineas[5], '  }');
+      expect(lineas[6], '}');
     });
   });
 
   group('SearchManager y ApiEditor - Busqueda (TC-014..TC-018)', () {
-    late CppSyntaxHighlighterController controller;
+    late EditorState state;
     late SearchManager searchManager;
 
     setUp(() {
-      controller = CppSyntaxHighlighterController(
-        text: 'Serial.print("hola"); Serial.println("hola");',
+      state = EditorState(
+        codigoInicial: 'int a; int b; count++;',
       );
-      searchManager = SearchManager(controller: controller);
+      searchManager = state.searchManager;
     });
 
-    test('TC-014, TC-023: Coincidencias y busqueda sin resultados', () {
-      searchManager.buscar('Serial');
+    tearDown(() {
+      state.dispose();
+    });
+
+    test('TC-014, TC-023 + M2: Coincidencias, simbolos y 0 resultados', () {
+      searchManager.buscar('int');
       expect(searchManager.totalCoincidencias, 2);
       expect(searchManager.indiceActual, 0);
+
+      // M2: palabra completa con simbolos (count++)
+      searchManager.setPalabraCompleta(true);
+      searchManager.buscar('count++');
+      expect(searchManager.totalCoincidencias, 1);
 
       searchManager.buscar('inexistente_xyz');
       expect(searchManager.totalCoincidencias, 0);
       expect(searchManager.indiceActual, -1);
     });
 
+    test('C4 + A4: Replace reindexa tras edicion y soporta Undo/Redo', () {
+      searchManager.buscar('int');
+      // Simular edicion manual al inicio que desplaza offsets previos
+      state.controller.text = 'xxint a; int b; count++;';
+
+      searchManager.replace('long');
+      expect(state.controller.text, 'xxlong a; int b; count++;');
+
+      // A4: Undo revierte el reemplazo
+      expect(state.editManager.canUndo(), isTrue);
+      state.editManager.undo();
+      expect(state.controller.text, 'xxint a; int b; count++;');
+    });
+
     test('TC-015, TC-016: Find Next y Find Previous circulan', () {
-      searchManager.buscar('Serial');
+      searchManager.buscar('int');
       expect(searchManager.indiceActual, 0);
 
       searchManager.findNext();
@@ -231,51 +285,82 @@ void main() {
     });
 
     test('TC-017 / REQ-016: Use Selection for Find con y sin texto', () {
-      controller.selection = const TextSelection(
+      state.controller.selection = const TextSelection(
         baseOffset: 0,
-        extentOffset: 6,
+        extentOffset: 3,
       );
       searchManager.useSelectionForFind();
       expect(searchManager.barraVisible, isTrue);
-      expect(searchManager.terminoBusqueda, 'Serial');
+      expect(searchManager.terminoBusqueda, 'int');
       expect(searchManager.totalCoincidencias, 2);
 
-      // Sin seleccion conserva comportamiento controlado
       searchManager.setBarraVisible(false);
-      controller.selection = const TextSelection.collapsed(offset: 0);
+      state.controller.selection = const TextSelection.collapsed(offset: 0);
       searchManager.useSelectionForFind();
       expect(searchManager.barraVisible, isTrue);
     });
 
-    test('TC-018, TC-025: ApiEditor reemplaza con palabraCompleta', () async {
-      Map<String, dynamic> cuerpoRecibido = {};
+    test('TC-018, TC-025 + M6 + A7: ApiEditor URL, errores y config', () async {
+      String ultimaRuta = '';
+      String ultimoMetodo = '';
       final mockClient = MockClient((request) async {
-        cuerpoRecibido = jsonDecode(request.body) as Map<String, dynamic>;
-        return http.Response(
-          jsonEncode({
-            'exitoso': true,
-            'archivos_modificados': 2,
-            'total_reemplazos': 3,
-          }),
-          200,
-        );
+        ultimaRuta = request.url.path;
+        ultimoMetodo = request.method;
+        if (request.url.path.endsWith('/reemplazar-archivos')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          if (body['directorio'] == '/fuera') {
+            return http.Response(
+              jsonEncode({'detail': 'Directorio fuera del alcance'}),
+              403,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'exitoso': true,
+              'archivos_modificados': 1,
+              'total_reemplazos': 2,
+            }),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/configuracion') &&
+            request.method == 'GET') {
+          return http.Response(
+            jsonEncode({'tamanio_fuente': 18, 'tamanio_tabulacion': 4}),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'exitoso': true}), 200);
       });
 
-      final api = ApiEditor(
-        urlBase: 'http://127.0.0.1:8765/api/v1/editor',
-        cliente: mockClient,
-      );
-      final res = await api.reemplazarEnArchivos(
+      final api = ApiEditor(cliente: mockClient);
+      addTearDown(api.dispose);
+
+      // A7: cargarConfiguracion aplica valores del backend
+      await state.cargarConfiguracion(api);
+      expect(ultimaRuta, '/api/v1/editor/configuracion');
+      expect(ultimoMetodo, 'GET');
+      expect(state.tamanioFuente, 18.0);
+      expect(state.editManager.tamanoTabulacion, 4);
+
+      // M6: error HTTP 403 propaga exitoso=false y detalle
+      final res403 = await api.reemplazarEnArchivos(
         'led',
         'gpio_led',
-        sensibleMayusculas: true,
+        directorio: '/fuera',
+      );
+      expect(res403['exitoso'], isFalse);
+      expect(res403['error'], 'Directorio fuera del alcance');
+
+      // Reemplazo exitoso verifica metodo y ruta
+      final resOk = await api.reemplazarEnArchivos(
+        'led',
+        'gpio_led',
         palabraCompleta: true,
       );
-
-      expect(res['exitoso'], isTrue);
-      expect(res['archivos_modificados'], 2);
-      expect(cuerpoRecibido['palabra_completa'], isTrue);
-      expect(cuerpoRecibido['sensible_mayusculas'], isTrue);
+      expect(ultimaRuta, '/api/v1/editor/reemplazar-archivos');
+      expect(ultimoMetodo, 'POST');
+      expect(resOk['exitoso'], isTrue);
     });
   });
 
@@ -305,23 +390,26 @@ void main() {
     });
 
     testWidgets(
-      'TC-021, TC-022: Consistencia Menu, Atajos y Temas TokensIde',
+      'C3 + TC-021, TC-022: FindReplaceBar visible, Atajos y Temas',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1440, 900);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        final stateOscuro = EditorState(codigoInicial: 'int x = 1;');
+        final stateMenu = EditorState(codigoInicial: 'int x = 1;');
         final stateAtajo = EditorState(codigoInicial: 'int x = 1;');
-        addTearDown(stateOscuro.dispose);
+        addTearDown(stateMenu.dispose);
         addTearDown(stateAtajo.dispose);
 
-        // 1. Accion desde Menu Edit (Comentar)
         await tester.pumpWidget(
           MaterialApp(
             theme: TemaIde.desdeModo(ModoTemaIde.claro),
-            home: VistaEditor(editorState: stateOscuro, api: ApiEditor()),
+            home: VistaEditor(
+              editorState: stateMenu,
+              api: ApiEditor(),
+              cargarConfiguracionInicial: false,
+            ),
           ),
         );
         await tester.tap(find.text('Editar'));
@@ -329,11 +417,14 @@ void main() {
         await tester.tap(find.text('Comentar / Descomentar'));
         await tester.pumpAndSettle();
 
-        // 2. Misma accion desde Atajo Ctrl+/ en tema Alto Contraste
         await tester.pumpWidget(
           MaterialApp(
             theme: TemaIde.desdeModo(ModoTemaIde.altoContraste),
-            home: VistaEditor(editorState: stateAtajo, api: ApiEditor()),
+            home: VistaEditor(
+              editorState: stateAtajo,
+              api: ApiEditor(),
+              cargarConfiguracionInicial: false,
+            ),
           ),
         );
         await tester.tap(find.byKey(const Key('editor_campo_codigo')));
@@ -343,45 +434,96 @@ void main() {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pump();
 
-        expect(stateAtajo.controller.text, stateOscuro.controller.text);
+        expect(stateAtajo.controller.text, stateMenu.controller.text);
         expect(stateAtajo.controller.text, '// int x = 1;');
 
-        // 3. Atajos Ctrl+F y Escape abren y cierran FindReplaceBar
+        // C3: Ctrl+F monta realmente FindReplaceBar y Esc lo desmonta
+        expect(find.byType(FindReplaceBar), findsNothing);
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pump();
-        expect(stateAtajo.searchManager.barraVisible, isTrue);
+        expect(find.byType(FindReplaceBar), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('editor_campo_buscar')),
+          'zzz',
+        );
+        await tester.pump();
+        expect(find.text('Sin resultados'), findsOneWidget);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pump();
-        expect(stateAtajo.searchManager.barraVisible, isFalse);
+        expect(find.byType(FindReplaceBar), findsNothing);
       },
     );
 
-    test('TC-026 / REQ-023: Rendimiento con archivo de 2500 lineas', () {
-      final buffer = StringBuffer(
-        '#include <stdio.h>\nvoid app_main(void) {\n',
-      );
-      for (int i = 0; i < 2500; i++) {
-        buffer.writeln('  printf("linea_$i\\n");');
-      }
-      buffer.writeln('}');
-      final codigoGrande = buffer.toString();
+    testWidgets(
+      'A10: Cerrar DialogoReemplazarArchivos durante carga sin crash',
+      (WidgetTester tester) async {
+        final mockClient = MockClient((_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          return http.Response(jsonEncode({'exitoso': true}), 200);
+        });
+        final api = ApiEditor(cliente: mockClient);
+        addTearDown(api.dispose);
 
-      final sw = Stopwatch()..start();
-      final state = EditorState(codigoInicial: codigoGrande);
-      state.searchManager.buscar('linea_2499');
-      state.editManager.autoFormatLocal();
-      sw.stop();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DialogoReemplazarArchivos(
+                api: api,
+                terminoInicial: 'led',
+              ),
+            ),
+          ),
+        );
 
-      expect(state.totalLineas, greaterThanOrEqualTo(2503));
-      expect(
-        state.controller.text.contains('  printf("linea_2499\\n");'),
-        isTrue,
-      );
-      expect(sw.elapsedMilliseconds, lessThan(1000));
-      state.dispose();
-    });
+        await tester.tap(find.text('Reemplazar todo'));
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'A9 + TC-026: Renderizado VistaEditor con 2500 lineas',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final buffer = StringBuffer(
+          '#include <stdio.h>\nvoid app_main(void) {\n',
+        );
+        for (int i = 0; i < 2500; i++) {
+          buffer.writeln('  printf("linea_$i\\n");');
+        }
+        buffer.writeln('}');
+
+        final state = EditorState(codigoInicial: buffer.toString());
+        addTearDown(state.dispose);
+
+        final sw = Stopwatch()..start();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: TemaIde.desdeModo(ModoTemaIde.oscuro),
+            home: VistaEditor(
+              editorState: state,
+              api: ApiEditor(),
+              cargarConfiguracionInicial: false,
+            ),
+          ),
+        );
+        await tester.pump();
+        sw.stop();
+
+        expect(state.totalLineas, greaterThanOrEqualTo(2503));
+        expect(find.byKey(const Key('editor_campo_codigo')), findsOneWidget);
+        expect(sw.elapsedMilliseconds, lessThan(2000));
+      },
+    );
   });
 }

@@ -1,6 +1,7 @@
 // Archivo: modules/editor/frontend/lib/nucleo/shortcut_manager.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../servicios/api_editor.dart';
 import 'editor_state.dart';
 
 /// Intentos para acciones del editor.
@@ -18,6 +19,10 @@ class CortarIntent extends Intent {
 
 class CopiarIntent extends Intent {
   const CopiarIntent();
+}
+
+class CopiarParaForoIntent extends Intent {
+  const CopiarParaForoIntent();
 }
 
 class PegarIntent extends Intent {
@@ -90,12 +95,14 @@ class EditorShortcutWrapper extends StatelessWidget {
     required this.editorState,
     required this.onGoToLineRequested,
     this.onReplaceInFilesRequested,
+    this.api,
     required this.child,
   });
 
   final EditorState editorState;
   final VoidCallback onGoToLineRequested;
   final VoidCallback? onReplaceInFilesRequested;
+  final ApiEditor? api;
   final Widget child;
 
   @override
@@ -105,105 +112,107 @@ class EditorShortcutWrapper extends StatelessWidget {
 
     return Shortcuts(
       shortcuts: <ShortcutActivator, Intent>{
-        // Ctrl+Z: Undo
         const SingleActivator(
           LogicalKeyboardKey.keyZ,
           control: true,
         ): const DeshacerIntent(),
-        // Ctrl+Y: Redo
         const SingleActivator(
           LogicalKeyboardKey.keyY,
           control: true,
         ): const RehacerIntent(),
-        // Ctrl+Shift+Z: Redo alternativo
         const SingleActivator(
           LogicalKeyboardKey.keyZ,
           control: true,
           shift: true,
         ): const RehacerIntent(),
-        // Ctrl+X: Cut
         const SingleActivator(
           LogicalKeyboardKey.keyX,
           control: true,
         ): const CortarIntent(),
-        // Ctrl+C: Copy
         const SingleActivator(
           LogicalKeyboardKey.keyC,
           control: true,
         ): const CopiarIntent(),
-        // Ctrl+V: Paste
+        const SingleActivator(
+          LogicalKeyboardKey.keyC,
+          control: true,
+          shift: true,
+        ): const CopiarParaForoIntent(),
         const SingleActivator(
           LogicalKeyboardKey.keyV,
           control: true,
         ): const PegarIntent(),
-        // Ctrl+A: Select All
         const SingleActivator(
           LogicalKeyboardKey.keyA,
           control: true,
         ): const SeleccionarTodoIntent(),
-        // Ctrl+F: Find
         const SingleActivator(
           LogicalKeyboardKey.keyF,
           control: true,
         ): const BuscarIntent(),
-        // Ctrl+E: Use Selection for Find (REQ-016)
         const SingleActivator(
           LogicalKeyboardKey.keyE,
           control: true,
         ): const UsarSeleccionBuscarIntent(),
-        // Ctrl+Shift+F: Replace in Files (REQ-017)
         const SingleActivator(
           LogicalKeyboardKey.keyF,
           control: true,
           shift: true,
         ): const ReemplazarArchivosIntent(),
-        // Esc: Cerrar barra de busqueda
         const SingleActivator(
           LogicalKeyboardKey.escape,
         ): const CerrarBusquedaIntent(),
-        // F3: Find Next
         const SingleActivator(
           LogicalKeyboardKey.f3,
         ): const BuscarSiguienteIntent(),
-        // Shift+F3: Find Previous
         const SingleActivator(
           LogicalKeyboardKey.f3,
           shift: true,
         ): const BuscarAnteriorIntent(),
-        // Ctrl+G: Go to Line
         const SingleActivator(
           LogicalKeyboardKey.keyG,
           control: true,
         ): const IrALineaIntent(),
-        // Ctrl+/: Comment / Uncomment
         const SingleActivator(
           LogicalKeyboardKey.slash,
           control: true,
         ): const ComentarIntent(),
-        // Ctrl+]: Increase Indent
         const SingleActivator(
           LogicalKeyboardKey.bracketRight,
           control: true,
         ): const AumentarSangriaIntent(),
-        // Ctrl+[: Decrease Indent
         const SingleActivator(
           LogicalKeyboardKey.bracketLeft,
           control: true,
         ): const DisminuirSangriaIntent(),
-        // Shift+Alt+F: Auto Format
         const SingleActivator(
           LogicalKeyboardKey.keyF,
           alt: true,
           shift: true,
         ): const FormatearIntent(),
-        // Ctrl+= / Ctrl++: Increase Font Size
         const SingleActivator(
           LogicalKeyboardKey.equal,
           control: true,
         ): const AumentarFuenteIntent(),
-        // Ctrl+-: Decrease Font Size
+        const SingleActivator(
+          LogicalKeyboardKey.equal,
+          control: true,
+          shift: true,
+        ): const AumentarFuenteIntent(),
+        const SingleActivator(
+          LogicalKeyboardKey.add,
+          control: true,
+        ): const AumentarFuenteIntent(),
+        const SingleActivator(
+          LogicalKeyboardKey.numpadAdd,
+          control: true,
+        ): const AumentarFuenteIntent(),
         const SingleActivator(
           LogicalKeyboardKey.minus,
+          control: true,
+        ): const DisminuirFuenteIntent(),
+        const SingleActivator(
+          LogicalKeyboardKey.numpadSubtract,
           control: true,
         ): const DisminuirFuenteIntent(),
       },
@@ -220,6 +229,9 @@ class EditorShortcutWrapper extends StatelessWidget {
           ),
           CopiarIntent: CallbackAction<CopiarIntent>(
             onInvoke: (_) => em.copy(),
+          ),
+          CopiarParaForoIntent: CallbackAction<CopiarParaForoIntent>(
+            onInvoke: (_) => em.copyForForum(),
           ),
           PegarIntent: CallbackAction<PegarIntent>(
             onInvoke: (_) => em.paste(),
@@ -266,10 +278,10 @@ class EditorShortcutWrapper extends StatelessWidget {
             onInvoke: (_) => em.autoFormatLocal(),
           ),
           AumentarFuenteIntent: CallbackAction<AumentarFuenteIntent>(
-            onInvoke: (_) => editorState.increaseFontSize(),
+            onInvoke: (_) => editorState.increaseFontSize(api: api),
           ),
           DisminuirFuenteIntent: CallbackAction<DisminuirFuenteIntent>(
-            onInvoke: (_) => editorState.decreaseFontSize(),
+            onInvoke: (_) => editorState.decreaseFontSize(api: api),
           ),
         },
         child: child,

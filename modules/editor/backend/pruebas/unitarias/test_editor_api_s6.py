@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import editor_backend.controllers.config_controller as config_ctrl
+import editor_backend.controllers.search_controller as search_ctrl
 from editor_backend.models import ConfiguracionEditor
 from editor_backend.modulo import registrar
 from fastapi import FastAPI
@@ -19,8 +20,11 @@ import ide_core.db.connection as db_conn
 def _bd_aislada(tmp_path: Path):
     ruta_orig = db_conn.RUTA_BD
     pool_orig = db_conn._POOL_ACTIVO
+    raiz_orig = search_ctrl.DIRECTORIO_PROYECTOS_DEFECTO
     db_conn.RUTA_BD = tmp_path / "test_editor_s6.db"
     db_conn._POOL_ACTIVO = False
+    search_ctrl.DIRECTORIO_PROYECTOS_DEFECTO = tmp_path
+    config_ctrl._configuracion_actual = ConfiguracionEditor()
     try:
         db_conn.init_pool()
         db_conn.aplicar_esquemas_completos()
@@ -28,6 +32,8 @@ def _bd_aislada(tmp_path: Path):
     finally:
         db_conn.RUTA_BD = ruta_orig
         db_conn._POOL_ACTIVO = pool_orig
+        search_ctrl.DIRECTORIO_PROYECTOS_DEFECTO = raiz_orig
+        config_ctrl._configuracion_actual = ConfiguracionEditor()
 
 
 def test_formato_codigo_cpp():
@@ -42,15 +48,16 @@ def test_formato_codigo_cpp():
             json={"codigo": codigo_desordenado, "tab_size": 2},
         )
         assert r.status_code == 200
-        cuerpo = r.json()
-        assert "codigo_formateado" in cuerpo
-        assert (
-            "  if" in cuerpo["codigo_formateado"]
-            or "printf" in cuerpo["codigo_formateado"]
-        )
+        lineas = r.json()["codigo_formateado"].splitlines()
+        assert lineas[0] == "#include <stdio.h>"
+        assert lineas[1] == "void app_main(){"
+        assert lineas[2] == "  if(true){"
+        assert lineas[3] == '    printf("hola");'
+        assert lineas[4] == "  }"
+        assert lineas[5] == "}"
 
 
-def test_buscar_y_reemplazar_en_archivos_con_historial(tmp_path: Path):
+def test_buscar_y_reemplazar_en_archivos_con_historial_exacto(tmp_path: Path):
     carpeta = tmp_path / "proyecto_esp"
     carpeta.mkdir()
     archivo_c = carpeta / "main.c"
@@ -91,9 +98,23 @@ def test_buscar_y_reemplazar_en_archivos_con_historial(tmp_path: Path):
             assert "int uart_baud = 9600;" in contenido
             assert "int baud_rate = 115200;" in contenido
 
+            # M4: exactamente 2 filas (1 busqueda + 1 reemplazo, sin duplicados)
             r_hist = client.get("/api/v1/editor/historial-busqueda")
             assert r_hist.status_code == 200
-            assert r_hist.json()["total"] >= 2
+            assert r_hist.json()["total"] == 2
+
+            # C2: directorio fuera de alcance -> 403, termino espacios -> 400
+            r_403 = client.post(
+                "/api/v1/editor/buscar-archivos",
+                json={"termino": "baud", "directorio": str(tmp_path.parent)},
+            )
+            assert r_403.status_code == 403
+
+            r_400 = client.post(
+                "/api/v1/editor/buscar-archivos",
+                json={"termino": "   ", "directorio": str(carpeta)},
+            )
+            assert r_400.status_code == 400
 
 
 def test_configuracion_editor_persistencia_real_sqlite(tmp_path: Path):

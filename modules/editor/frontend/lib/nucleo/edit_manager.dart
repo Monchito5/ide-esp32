@@ -63,6 +63,13 @@ class EditManager {
     }
   }
 
+  /// Sincroniza el puntero interno tras modificaciones externas controladas.
+  void sincronizarEstadoActual() {
+    _textoPrevioUsuario = controller.text;
+    _seleccionPreviaUsuario = controller.selection;
+    _coalesciendoPalabra = false;
+  }
+
   /// Registra el estado actual antes de aplicar una modificacion programatica.
   void registrarCambio() {
     if (_enOperacionHistorial) return;
@@ -137,7 +144,6 @@ class EditManager {
     _enOperacionHistorial = true;
     _coalesciendoPalabra = false;
 
-    // Guardar estado actual en Redo
     _historialRedo.add(
       SnapshotEdicion(
         texto: controller.text,
@@ -190,23 +196,22 @@ class EditManager {
   // --- REQ-003: Copy ---
   Future<void> copy() async {
     final seleccion = controller.selection;
-    if (seleccion.isCollapsed) return;
+    if (!seleccion.isValid || seleccion.isCollapsed) return;
 
     final textoSeleccionado = seleccion.textInside(controller.text);
     await Clipboard.setData(ClipboardData(text: textoSeleccionado));
   }
 
-  // --- REQ-005: Cut ---
+  // --- REQ-005: Cut (actualizacion sincronica antes de await Clipboard) ---
   Future<void> cut() async {
     final seleccion = controller.selection;
-    if (seleccion.isCollapsed) return;
+    if (!seleccion.isValid || seleccion.isCollapsed) return;
 
     registrarCambio();
-    final textoSeleccionado = seleccion.textInside(controller.text);
-    await Clipboard.setData(ClipboardData(text: textoSeleccionado));
-
-    final String antes = seleccion.textBefore(controller.text);
-    final String despues = seleccion.textAfter(controller.text);
+    final String textoActual = controller.text;
+    final String textoSeleccionado = seleccion.textInside(textoActual);
+    final String antes = seleccion.textBefore(textoActual);
+    final String despues = seleccion.textAfter(textoActual);
     final String nuevoTexto = '$antes$despues';
     final nuevaSeleccion = TextSelection.collapsed(offset: antes.length);
 
@@ -216,22 +221,32 @@ class EditManager {
     );
     _textoPrevioUsuario = nuevoTexto;
     _seleccionPreviaUsuario = nuevaSeleccion;
+
+    await Clipboard.setData(ClipboardData(text: textoSeleccionado));
   }
 
-  // --- REQ-006: Paste ---
+  // --- REQ-006: Paste (sin foco previo inserta al final sin borrar nada) ---
   Future<void> paste() async {
     final datos = await Clipboard.getData(Clipboard.kTextPlain);
     final textoPegar = datos?.text ?? '';
     if (textoPegar.isEmpty) return;
 
     registrarCambio();
-    final seleccion = controller.selection;
-    final int start = min(seleccion.start, seleccion.end);
-    final int end = max(seleccion.start, seleccion.end);
-
     final String textoActual = controller.text;
-    final String antes = start >= 0 ? textoActual.substring(0, start) : '';
-    final String despues = end >= 0 ? textoActual.substring(end) : '';
+    final seleccion = controller.selection;
+
+    final int start;
+    final int end;
+    if (!seleccion.isValid || seleccion.start < 0 || seleccion.end < 0) {
+      start = textoActual.length;
+      end = textoActual.length;
+    } else {
+      start = min(seleccion.start, seleccion.end).clamp(0, textoActual.length);
+      end = max(seleccion.start, seleccion.end).clamp(0, textoActual.length);
+    }
+
+    final String antes = textoActual.substring(0, start);
+    final String despues = textoActual.substring(end);
 
     final nuevoTexto = '$antes$textoPegar$despues';
     final nuevoCursor = antes.length + textoPegar.length;
@@ -259,12 +274,12 @@ class EditManager {
     final totalLineas = lineas.length;
 
     if (numeroLinea < 1 || numeroLinea > totalLineas) {
-      return false; // Fuera de rango
+      return false;
     }
 
     int offset = 0;
     for (int i = 0; i < numeroLinea - 1; i++) {
-      offset += lineas[i].length + 1; // +1 por el salto de linea
+      offset += lineas[i].length + 1;
     }
 
     final longitudLinea = lineas[numeroLinea - 1].length;
@@ -277,42 +292,47 @@ class EditManager {
 
   // --- REQ-009: Copy for Forum (Markdown) ---
   Future<void> copyForForum() async {
-    final String codigo = controller.selection.isCollapsed
+    final seleccion = controller.selection;
+    final String codigo = (!seleccion.isValid || seleccion.isCollapsed)
         ? controller.text
-        : controller.selection.textInside(controller.text);
+        : seleccion.textInside(controller.text);
 
     final String formatoMarkdown = '```cpp\n$codigo\n```';
     await Clipboard.setData(ClipboardData(text: formatoMarkdown));
   }
 
-  // --- REQ-010: Comment / Uncomment (Toggle //) ---
+  // --- REQ-010: Comment / Uncomment (Toggle // con fronteras exactas) ---
   void toggleComment() {
     registrarCambio();
     final String texto = controller.text;
     final TextSelection seleccion = controller.selection;
 
-    final int start = max(0, min(seleccion.start, seleccion.end));
-    final int end = max(0, max(seleccion.start, seleccion.end));
+    final int start = seleccion.isValid
+        ? min(seleccion.start, seleccion.end).clamp(0, texto.length)
+        : 0;
+    final int end = seleccion.isValid
+        ? max(seleccion.start, seleccion.end).clamp(0, texto.length)
+        : 0;
 
-    // Encontrar lineas afectadas
     final lineas = texto.split('\n');
     int acumulado = 0;
     int inicioLineaIndex = 0;
     int finLineaIndex = 0;
+    bool inicioHallado = false;
 
     for (int i = 0; i < lineas.length; i++) {
       final int finLineaActual = acumulado + lineas[i].length;
-      if (start >= acumulado && start <= finLineaActual + 1) {
+      if (!inicioHallado && start >= acumulado && start <= finLineaActual) {
         inicioLineaIndex = i;
+        inicioHallado = true;
       }
-      if (end >= acumulado && end <= finLineaActual + 1) {
+      if (end >= acumulado && end <= finLineaActual) {
         finLineaIndex = i;
         break;
       }
       acumulado = finLineaActual + 1;
     }
 
-    // Verificar si todas las lineas seleccionadas ya estan comentadas con //
     bool todasComentadas = true;
     for (int i = inicioLineaIndex; i <= finLineaIndex; i++) {
       if (lineas[i].trim().isNotEmpty &&
@@ -322,7 +342,10 @@ class EditManager {
       }
     }
 
+    int deltaTotal = 0;
+    int deltaPrimera = 0;
     for (int i = inicioLineaIndex; i <= finLineaIndex; i++) {
+      final int lenAntes = lineas[i].length;
       if (todasComentadas) {
         final primerComentario = lineas[i].indexOf('//');
         if (primerComentario != -1) {
@@ -336,14 +359,34 @@ class EditManager {
           lineas[i] = '// ${lineas[i]}';
         }
       }
+      final int diff = lineas[i].length - lenAntes;
+      if (i == inicioLineaIndex) {
+        deltaPrimera = diff;
+      }
+      deltaTotal += diff;
     }
 
-    controller.text = lineas.join('\n');
-    controller.selection = TextSelection.collapsed(
-      offset: min(start, controller.text.length),
+    final String nuevoTexto = lineas.join('\n');
+    final TextSelection nuevaSeleccion;
+    if (start == end) {
+      final int nuevoCursor =
+          (start + deltaPrimera).clamp(0, nuevoTexto.length);
+      nuevaSeleccion = TextSelection.collapsed(offset: nuevoCursor);
+    } else {
+      final int nuevoBase = start.clamp(0, nuevoTexto.length);
+      final int nuevoExtent = (end + deltaTotal).clamp(0, nuevoTexto.length);
+      nuevaSeleccion = TextSelection(
+        baseOffset: nuevoBase,
+        extentOffset: nuevoExtent,
+      );
+    }
+
+    controller.value = TextEditingValue(
+      text: nuevoTexto,
+      selection: nuevaSeleccion,
     );
-    _textoPrevioUsuario = controller.text;
-    _seleccionPreviaUsuario = controller.selection;
+    _textoPrevioUsuario = nuevoTexto;
+    _seleccionPreviaUsuario = nuevaSeleccion;
   }
 
   // --- REQ-011: Increase Indent ---
@@ -353,8 +396,12 @@ class EditManager {
     final lineas = controller.text.split('\n');
     final seleccion = controller.selection;
 
-    final int start = max(0, min(seleccion.start, seleccion.end));
-    final int end = max(0, max(seleccion.start, seleccion.end));
+    final int start = seleccion.isValid
+        ? min(seleccion.start, seleccion.end).clamp(0, controller.text.length)
+        : 0;
+    final int end = seleccion.isValid
+        ? max(seleccion.start, seleccion.end).clamp(0, controller.text.length)
+        : 0;
 
     int acumulado = 0;
     int deltaTotal = 0;
@@ -374,30 +421,38 @@ class EditManager {
     }
 
     final nuevoTexto = lineas.join('\n');
-    controller.text = nuevoTexto;
+    final TextSelection nuevaSeleccion;
     if (start == end) {
-      controller.selection = TextSelection.collapsed(
+      nuevaSeleccion = TextSelection.collapsed(
         offset: min(start + deltaInicio, nuevoTexto.length),
       );
     } else {
-      controller.selection = TextSelection(
+      nuevaSeleccion = TextSelection(
         baseOffset: min(start, nuevoTexto.length),
         extentOffset: min(end + deltaTotal, nuevoTexto.length),
       );
     }
-    _textoPrevioUsuario = controller.text;
-    _seleccionPreviaUsuario = controller.selection;
+    controller.value = TextEditingValue(
+      text: nuevoTexto,
+      selection: nuevaSeleccion,
+    );
+    _textoPrevioUsuario = nuevoTexto;
+    _seleccionPreviaUsuario = nuevaSeleccion;
   }
 
-  // --- REQ-012: Decrease Indent ---
+  // --- REQ-012: Decrease Indent (soporta espacios y tabulaciones \t) ---
   void decreaseIndent() {
     registrarCambio();
     final String unit = ' ' * tamanoTabulacion;
     final lineas = controller.text.split('\n');
     final seleccion = controller.selection;
 
-    final int start = max(0, min(seleccion.start, seleccion.end));
-    final int end = max(0, max(seleccion.start, seleccion.end));
+    final int start = seleccion.isValid
+        ? min(seleccion.start, seleccion.end).clamp(0, controller.text.length)
+        : 0;
+    final int end = seleccion.isValid
+        ? max(seleccion.start, seleccion.end).clamp(0, controller.text.length)
+        : 0;
 
     int acumulado = 0;
     int removidosTotal = 0;
@@ -407,10 +462,12 @@ class EditManager {
       final int finLinea = acumulado + lineas[i].length;
       if (finLinea >= start && acumulado <= end) {
         final antesLen = lineas[i].length;
-        if (lineas[i].startsWith(unit)) {
+        if (lineas[i].startsWith('\t')) {
+          lineas[i] = lineas[i].substring(1);
+        } else if (lineas[i].startsWith(unit)) {
           lineas[i] = lineas[i].substring(unit.length);
         } else if (lineas[i].startsWith(' ')) {
-          lineas[i] = lineas[i].replaceFirst(RegExp(r'^\s+'), '');
+          lineas[i] = lineas[i].replaceFirst(RegExp(r'^ +'), '');
         }
         final diff = antesLen - lineas[i].length;
         removidosTotal += diff;
@@ -423,22 +480,79 @@ class EditManager {
     }
 
     final nuevoTexto = lineas.join('\n');
-    controller.text = nuevoTexto;
+    final TextSelection nuevaSeleccion;
     if (start == end) {
-      controller.selection = TextSelection.collapsed(
+      nuevaSeleccion = TextSelection.collapsed(
         offset: max(0, start - removidosInicio),
       );
     } else {
-      controller.selection = TextSelection(
+      nuevaSeleccion = TextSelection(
         baseOffset: max(0, min(start, nuevoTexto.length)),
         extentOffset: max(0, min(end - removidosTotal, nuevoTexto.length)),
       );
     }
-    _textoPrevioUsuario = controller.text;
-    _seleccionPreviaUsuario = controller.selection;
+    controller.value = TextEditingValue(
+      text: nuevoTexto,
+      selection: nuevaSeleccion,
+    );
+    _textoPrevioUsuario = nuevoTexto;
+    _seleccionPreviaUsuario = nuevaSeleccion;
   }
 
-  // --- REQ-013: Auto Format local ---
+  (String, bool) _limpiarComentariosYCadenas(String linea, bool enBloque) {
+    final buffer = StringBuffer();
+    String? enComilla;
+    int i = 0;
+    final int n = linea.length;
+
+    while (i < n) {
+      final String ch = linea[i];
+      final String nxt = i + 1 < n ? linea[i + 1] : '';
+
+      if (enBloque) {
+        if (ch == '*' && nxt == '/') {
+          enBloque = false;
+          i += 2;
+          continue;
+        }
+        i += 1;
+        continue;
+      }
+
+      if (enComilla != null) {
+        if (ch == r'\' && i + 1 < n) {
+          i += 2;
+          continue;
+        }
+        if (ch == enComilla) {
+          enComilla = null;
+        }
+        i += 1;
+        continue;
+      }
+
+      if (ch == '/' && nxt == '/') {
+        break;
+      }
+      if (ch == '/' && nxt == '*') {
+        enBloque = true;
+        i += 2;
+        continue;
+      }
+      if (ch == '"' || ch == "'") {
+        enComilla = ch;
+        i += 1;
+        continue;
+      }
+
+      buffer.write(ch);
+      i += 1;
+    }
+
+    return (buffer.toString(), enBloque);
+  }
+
+  // --- REQ-013: Auto Format local (respeta /* */, // y cadenas) ---
   void autoFormatLocal() {
     registrarCambio();
     final String codigo = controller.text;
@@ -446,6 +560,7 @@ class EditManager {
     final String unit = ' ' * tamanoTabulacion;
 
     int nivel = 0;
+    bool enBloque = false;
     final List<String> resultado = [];
 
     for (final linea in lineas) {
@@ -456,15 +571,26 @@ class EditManager {
         continue;
       }
 
-      if (trimmed.startsWith('#')) {
+      if (!enBloque && trimmed.startsWith('#')) {
         resultado.add(trimmed);
         continue;
       }
 
-      final int aperturas = '{'.allMatches(trimmed).length;
-      final int cierres = '}'.allMatches(trimmed).length;
+      final bool estabaEnBloque = enBloque;
+      final (String efectivo, bool nuevoEnBloque) =
+          _limpiarComentariosYCadenas(trimmed, enBloque);
+      enBloque = nuevoEnBloque;
 
-      if (trimmed.startsWith('}')) {
+      if (estabaEnBloque && efectivo.trim().isEmpty) {
+        resultado.add('${unit * nivel}$trimmed');
+        continue;
+      }
+
+      final String efTrim = efectivo.trim();
+      final int aperturas = '{'.allMatches(efTrim).length;
+      final int cierres = '}'.allMatches(efTrim).length;
+
+      if (efTrim.startsWith('}')) {
         nivel = max(0, nivel - 1);
         resultado.add('${unit * nivel}$trimmed');
         nivel = max(0, nivel + aperturas - (cierres - 1));
@@ -474,9 +600,12 @@ class EditManager {
       }
     }
 
-    controller.text = resultado.join('\n');
-    controller.selection = const TextSelection.collapsed(offset: 0);
-    _textoPrevioUsuario = controller.text;
-    _seleccionPreviaUsuario = controller.selection;
+    final nuevoTexto = resultado.join('\n');
+    controller.value = TextEditingValue(
+      text: nuevoTexto,
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    _textoPrevioUsuario = nuevoTexto;
+    _seleccionPreviaUsuario = const TextSelection.collapsed(offset: 0);
   }
 }

@@ -18,10 +18,12 @@ class VistaEditor extends StatefulWidget {
     super.key,
     required this.editorState,
     required this.api,
+    this.cargarConfiguracionInicial = true,
   });
 
   final EditorState editorState;
   final ApiEditor api;
+  final bool cargarConfiguracionInicial;
 
   @override
   State<VistaEditor> createState() => _VistaEditorState();
@@ -40,6 +42,9 @@ class _VistaEditorState extends State<VistaEditor> {
         _scrollControllerLineas.jumpTo(_scrollControllerTexto.offset);
       }
     });
+    if (widget.cargarConfiguracionInicial) {
+      widget.editorState.cargarConfiguracion(widget.api);
+    }
   }
 
   @override
@@ -84,6 +89,7 @@ class _VistaEditorState extends State<VistaEditor> {
           editorState: state,
           onGoToLineRequested: _abrirDialogoIrALinea,
           onReplaceInFilesRequested: _abrirDialogoReemplazarArchivos,
+          api: widget.api,
           child: Scaffold(
             backgroundColor: tokens.lienzo,
             body: Column(
@@ -99,6 +105,7 @@ class _VistaEditorState extends State<VistaEditor> {
                         onGoToLineRequested: _abrirDialogoIrALinea,
                         onReplaceInFilesRequested:
                             _abrirDialogoReemplazarArchivos,
+                        api: widget.api,
                       ),
                       VerticalDivider(
                         width: 12,
@@ -225,7 +232,8 @@ class _VistaEditorState extends State<VistaEditor> {
                           color: tokens.textoPrimario,
                         ),
                         tooltip: 'Reducir tamaño de fuente (Ctrl+-)',
-                        onPressed: state.decreaseFontSize,
+                        onPressed: () =>
+                            state.decreaseFontSize(api: widget.api),
                       ),
                       Text(
                         '${state.tamanioFuente.toInt()} pt',
@@ -241,7 +249,8 @@ class _VistaEditorState extends State<VistaEditor> {
                           color: tokens.textoPrimario,
                         ),
                         tooltip: 'Aumentar tamaño de fuente (Ctrl++)',
-                        onPressed: state.increaseFontSize,
+                        onPressed: () =>
+                            state.increaseFontSize(api: widget.api),
                       ),
                       const SizedBox(width: 8),
                     ],
@@ -298,31 +307,48 @@ class _VistaEditorState extends State<VistaEditor> {
                             color: tokens.bordeControl,
                           ),
                           Expanded(
-                            child: SingleChildScrollView(
-                              controller: _scrollControllerTexto,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
-                              ),
-                              child: TextField(
-                                key: const Key('editor_campo_codigo'),
-                                controller: state.controller,
-                                onChanged: state.notificarEscrituraUsuario,
-                                maxLines: null,
-                                keyboardType: TextInputType.multiline,
-                                cursorColor: tokens.primario,
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: state.tamanioFuente,
-                                  height: 1.5,
-                                  color: tokens.textoPrimario,
-                                ),
-                                decoration: const InputDecoration(
-                                  isDense: true,
-                                  border: InputBorder.none,
-                                  contentPadding: EdgeInsets.zero,
-                                ),
-                              ),
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                return SingleChildScrollView(
+                                  controller: _scrollControllerTexto,
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minWidth: constraints.maxWidth > 20
+                                            ? constraints.maxWidth - 20
+                                            : 200,
+                                      ),
+                                      child: IntrinsicWidth(
+                                        child: TextField(
+                                          key: const Key('editor_campo_codigo'),
+                                          controller: state.controller,
+                                          onChanged:
+                                              state.notificarEscrituraUsuario,
+                                          maxLines: null,
+                                          keyboardType: TextInputType.multiline,
+                                          cursorColor: tokens.primario,
+                                          style: TextStyle(
+                                            fontFamily: 'monospace',
+                                            fontSize: state.tamanioFuente,
+                                            height: 1.5,
+                                            color: tokens.textoPrimario,
+                                          ),
+                                          decoration: const InputDecoration(
+                                            isDense: true,
+                                            border: InputBorder.none,
+                                            contentPadding: EdgeInsets.zero,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                         ],

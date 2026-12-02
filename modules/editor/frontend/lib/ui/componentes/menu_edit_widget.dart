@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:ide_core/ide_core.dart';
 import '../../nucleo/editor_state.dart';
+import '../../servicios/api_editor.dart';
 
 /// Menu desplegable "Edit" conforme a la seccion 11 del documento Equipo Rojo.
 class MenuEditWidget extends StatelessWidget {
@@ -10,11 +11,13 @@ class MenuEditWidget extends StatelessWidget {
     required this.editorState,
     required this.onGoToLineRequested,
     required this.onReplaceInFilesRequested,
+    this.api,
   });
 
   final EditorState editorState;
   final VoidCallback onGoToLineRequested;
   final VoidCallback onReplaceInFilesRequested;
+  final ApiEditor? api;
 
   @override
   Widget build(BuildContext context) {
@@ -100,59 +103,95 @@ class MenuEditWidget extends StatelessWidget {
             onReplaceInFilesRequested();
             break;
           case 'increaseFontSize':
-            editorState.increaseFontSize();
+            editorState.increaseFontSize(api: api);
             break;
           case 'decreaseFontSize':
-            editorState.decreaseFontSize();
+            editorState.decreaseFontSize(api: api);
             break;
         }
       },
       itemBuilder: (context) => [
-        _item('undo', 'Deshacer (Undo)', 'Ctrl+Z', Icons.undo),
-        _item('redo', 'Rehacer (Redo)', 'Ctrl+Y', Icons.redo),
+        _item(tokens, 'undo', 'Deshacer (Undo)', 'Ctrl+Z', Icons.undo),
+        _item(tokens, 'redo', 'Rehacer (Redo)', 'Ctrl+Y', Icons.redo),
         const PopupMenuDivider(),
-        _item('cut', 'Cortar (Cut)', 'Ctrl+X', Icons.content_cut),
-        _item('copy', 'Copiar (Copy)', 'Ctrl+C', Icons.content_copy),
-        _item('paste', 'Pegar (Paste)', 'Ctrl+V', Icons.content_paste),
-        _item('selectAll', 'Seleccionar todo', 'Ctrl+A', Icons.select_all),
-        _item('goToLine', 'Ir a la línea...', 'Ctrl+G', Icons.arrow_forward),
-        _item('copyForForum', 'Copiar para foro (Markdown)', '', Icons.forum),
-        const PopupMenuDivider(),
-        _item('comment', 'Comentar / Descomentar', 'Ctrl+/', Icons.comment),
+        _item(tokens, 'cut', 'Cortar (Cut)', 'Ctrl+X', Icons.content_cut),
+        _item(tokens, 'copy', 'Copiar (Copy)', 'Ctrl+C', Icons.content_copy),
+        _item(tokens, 'paste', 'Pegar (Paste)', 'Ctrl+V', Icons.content_paste),
         _item(
+          tokens,
+          'selectAll',
+          'Seleccionar todo',
+          'Ctrl+A',
+          Icons.select_all,
+        ),
+        _item(
+          tokens,
+          'goToLine',
+          'Ir a la línea...',
+          'Ctrl+G',
+          Icons.arrow_forward,
+        ),
+        _item(
+          tokens,
+          'copyForForum',
+          'Copiar para foro (Markdown)',
+          'Ctrl+Shift+C',
+          Icons.forum,
+        ),
+        const PopupMenuDivider(),
+        _item(
+          tokens,
+          'comment',
+          'Comentar / Descomentar',
+          'Ctrl+/',
+          Icons.comment,
+        ),
+        _item(
+          tokens,
           'increaseIndent',
           'Aumentar sangría',
           'Ctrl+]',
           Icons.format_indent_increase,
         ),
         _item(
+          tokens,
           'decreaseIndent',
           'Disminuir sangría',
           'Ctrl+[',
           Icons.format_indent_decrease,
         ),
         _item(
+          tokens,
           'autoFormat',
           'Formato automático (Auto Format)',
           'Shift+Alt+F',
           Icons.format_align_left,
         ),
         const PopupMenuDivider(),
-        _item('find', 'Buscar (Find)', 'Ctrl+F', Icons.search),
-        _item('findNext', 'Buscar siguiente', 'F3', Icons.arrow_downward),
+        _item(tokens, 'find', 'Buscar (Find)', 'Ctrl+F', Icons.search),
         _item(
+          tokens,
+          'findNext',
+          'Buscar siguiente',
+          'F3',
+          Icons.arrow_downward,
+        ),
+        _item(
+          tokens,
           'findPrevious',
           'Buscar anterior',
           'Shift+F3',
           Icons.arrow_upward,
         ),
         _item(
+          tokens,
           'useSelectionForFind',
           'Usar selección para buscar',
           'Ctrl+E',
           Icons.find_in_page,
         ),
         _item(
+          tokens,
           'replaceInFiles',
           'Reemplazar en archivos...',
           'Ctrl+Shift+F',
@@ -160,12 +199,14 @@ class MenuEditWidget extends StatelessWidget {
         ),
         const PopupMenuDivider(),
         _item(
+          tokens,
           'increaseFontSize',
           'Aumentar tamaño de fuente',
           'Ctrl++',
           Icons.zoom_in,
         ),
         _item(
+          tokens,
           'decreaseFontSize',
           'Disminuir tamaño de fuente',
           'Ctrl+-',
@@ -176,6 +217,7 @@ class MenuEditWidget extends StatelessWidget {
   }
 
   PopupMenuItem<String> _item(
+    TokensIde tokens,
     String valor,
     String titulo,
     String atajo,
@@ -186,18 +228,18 @@ class MenuEditWidget extends StatelessWidget {
       height: 32,
       child: Row(
         children: [
-          Icon(icono, size: 16, color: Colors.blueGrey),
+          Icon(icono, size: 16, color: tokens.textoSecundario),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               titulo,
-              style: const TextStyle(fontSize: 12),
+              style: TextStyle(fontSize: 12, color: tokens.textoPrimario),
             ),
           ),
           if (atajo.isNotEmpty)
             Text(
               atajo,
-              style: const TextStyle(fontSize: 11, color: Colors.grey),
+              style: TextStyle(fontSize: 11, color: tokens.textoSecundario),
             ),
         ],
       ),
