@@ -1,11 +1,83 @@
 # Archivo: modules/editor/backend/editor_backend/controllers/search_controller.py
-"""Controlador para búsqueda y reemplazo en múltiples archivos (Replace in Files)."""
+"""Controlador para busqueda y reemplazo en multiples archivos (Replace in Files)."""
 
 import os
+import re
+import sqlite3
 from pathlib import Path
-from typing import List, Optional
+from typing import Optional
+
+from ide_core.db.connection import ErrorConexion, conexion
 
 EXTENSIONES_PERMITIDAS = {".ino", ".cpp", ".c", ".h", ".hpp", ".txt"}
+
+
+def _compilar_patron(
+    termino: str,
+    sensible_mayusculas: bool = False,
+    palabra_completa: bool = False,
+) -> re.Pattern[str]:
+    """Construye la expresion regular respetando mayusculas y frontera de palabra."""
+    escapado = re.escape(termino)
+    patron = rf"\b{escapado}\b" if palabra_completa else escapado
+    flags = 0 if sensible_mayusculas else re.IGNORECASE
+    return re.compile(patron, flags)
+
+
+def _registrar_historial_busqueda(
+    termino: str,
+    reemplazo: Optional[str],
+    sensible_mayusculas: bool,
+    palabra_completa: bool,
+) -> None:
+    """Registra la operacion en editor_historial_busqueda si SQLite esta activo."""
+    try:
+        with conexion() as conn:
+            conn.execute(
+                """
+                INSERT INTO editor_historial_busqueda (
+                    termino, reemplazo, sensible_mayusculas, palabra_completa
+                ) VALUES (?, ?, ?, ?)
+                """,
+                (
+                    termino,
+                    reemplazo,
+                    1 if sensible_mayusculas else 0,
+                    1 if palabra_completa else 0,
+                ),
+            )
+    except (ErrorConexion, sqlite3.Error):
+        pass
+
+
+def obtener_historial_busqueda(limite: int = 20) -> list[dict]:
+    """Devuelve las busquedas recientes almacenadas en SQLite."""
+    limite_seguro = max(1, min(100, int(limite)))
+    try:
+        with conexion() as conn:
+            filas = conn.execute(
+                """
+                SELECT id, termino, reemplazo, sensible_mayusculas,
+                       palabra_completa, fecha
+                FROM editor_historial_busqueda
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (limite_seguro,),
+            ).fetchall()
+            return [
+                {
+                    "id": int(f["id"]),
+                    "termino": str(f["termino"]),
+                    "reemplazo": f["reemplazo"],
+                    "sensible_mayusculas": bool(f["sensible_mayusculas"]),
+                    "palabra_completa": bool(f["palabra_completa"]),
+                    "fecha": str(f["fecha"]),
+                }
+                for f in filas
+            ]
+    except (ErrorConexion, sqlite3.Error):
+        return []
 
 
 def buscar_en_archivos(
@@ -14,7 +86,7 @@ def buscar_en_archivos(
     sensible_mayusculas: bool = False,
     palabra_completa: bool = False,
 ) -> dict:
-    """Busca coincidencias del término en los archivos de código del proyecto."""
+    """Busca coincidencias del termino en los archivos de codigo del proyecto."""
     if not termino:
         return {"total_coincidencias": 0, "archivos": []}
 
@@ -26,6 +98,7 @@ def buscar_en_archivos(
             "error": "Directorio no valido",
         }
 
+    regex = _compilar_patron(termino, sensible_mayusculas, palabra_completa)
     coincidencias_por_archivo = []
     total = 0
 
@@ -51,15 +124,11 @@ def buscar_en_archivos(
 
             coincidencias_archivo = []
             for num_linea, contenido in enumerate(lineas, start=1):
-                cadena_buscada = termino if sensible_mayusculas else termino.lower()
-                cadena_evaluar = contenido if sensible_mayusculas else contenido.lower()
-
-                if cadena_buscada in cadena_evaluar:
-                    columna = cadena_evaluar.find(cadena_buscada)
+                for match in regex.finditer(contenido):
                     coincidencias_archivo.append(
                         {
                             "linea": num_linea,
-                            "columna": columna + 1,
+                            "columna": match.start() + 1,
                             "texto": contenido.strip(),
                         }
                     )
@@ -75,6 +144,8 @@ def buscar_en_archivos(
                     }
                 )
 
+    _registrar_historial_busqueda(termino, None, sensible_mayusculas, palabra_completa)
+
     return {
         "total_coincidencias": total,
         "archivos_con_coincidencias": len(coincidencias_por_archivo),
@@ -87,13 +158,17 @@ def reemplazar_en_archivos(
     reemplazo: str,
     directorio: Optional[str] = None,
     sensible_mayusculas: bool = False,
+    palabra_completa: bool = False,
 ) -> dict:
-    """Reemplaza coincidencias de un término en los archivos permitidos del proyecto."""
+    """Reemplaza coincidencias de un termino en los archivos permitidos del proyecto."""
     if not termino:
         return {"archivos_modificados": 0, "total_reemplazos": 0, "detalles": []}
 
-    busqueda = buscar_en_archivos(termino, directorio, sensible_mayusculas)
+    busqueda = buscar_en_archivos(
+        termino, directorio, sensible_mayusculas, palabra_completa
+    )
     archivos = busqueda.get("archivos", [])
+    regex = _compilar_patron(termino, sensible_mayusculas, palabra_completa)
 
     archivos_modificados = 0
     total_reemplazos = 0
@@ -105,15 +180,7 @@ def reemplazar_en_archivos(
             with open(ruta, "r", encoding="utf-8") as f:
                 contenido = f.read()
 
-            if sensible_mayusculas:
-                ocurrencias = contenido.count(termino)
-                nuevo_contenido = contenido.replace(termino, reemplazo)
-            else:
-                import re
-
-                regex = re.compile(re.escape(termino), re.IGNORECASE)
-                ocurrencias = len(regex.findall(contenido))
-                nuevo_contenido = regex.sub(reemplazo, contenido)
+            nuevo_contenido, ocurrencias = regex.subn(lambda _: reemplazo, contenido)
 
             if ocurrencias > 0:
                 with open(ruta, "w", encoding="utf-8") as f:
@@ -123,6 +190,10 @@ def reemplazar_en_archivos(
                 detalles.append({"archivo": item["archivo"], "reemplazos": ocurrencias})
         except Exception as e:
             detalles.append({"archivo": item["archivo"], "error": str(e)})
+
+    _registrar_historial_busqueda(
+        termino, reemplazo, sensible_mayusculas, palabra_completa
+    )
 
     return {
         "exitoso": True,

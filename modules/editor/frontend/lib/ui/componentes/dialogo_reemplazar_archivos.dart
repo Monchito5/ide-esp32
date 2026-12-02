@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import '../../servicios/api_editor.dart';
 
-/// Cuadro de dialogo para buscar y reemplazar texto en multiples archivos del proyecto.
+/// Cuadro de dialogo para buscar y reemplazar texto en multiples archivos.
 ///
 /// Responsabilidad asignada a Dev C (Nathaniel).
 class DialogoReemplazarArchivos extends StatefulWidget {
@@ -15,8 +15,11 @@ class DialogoReemplazarArchivos extends StatefulWidget {
   final ApiEditor api;
   final String terminoInicial;
 
-  static Future<void> mostrar(BuildContext context,
-      {required ApiEditor api, String terminoInicial = ''}) {
+  static Future<void> mostrar(
+    BuildContext context, {
+    required ApiEditor api,
+    String terminoInicial = '',
+  }) {
     return showDialog<void>(
       context: context,
       builder: (ctx) => DialogoReemplazarArchivos(
@@ -35,6 +38,7 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
   late final TextEditingController _terminoController;
   final TextEditingController _reemplazoController = TextEditingController();
   bool _sensibleMayusculas = false;
+  bool _palabraCompleta = false;
   bool _cargando = false;
   String _mensajeResultado = '';
 
@@ -69,6 +73,7 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
       termino,
       reemplazo,
       sensibleMayusculas: _sensibleMayusculas,
+      palabraCompleta: _palabraCompleta,
     );
 
     setState(() {
@@ -78,8 +83,8 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
         final tot = res['total_reemplazos'] ?? 0;
         _mensajeResultado = 'Éxito: $tot reemplazos en $mod archivo(s).';
       } else {
-        _mensajeResultado =
-            'Error: ${res['error'] ?? 'No se pudo completar el reemplazo.'}';
+        final detalle = res['error'] ?? 'No se pudo completar el reemplazo.';
+        _mensajeResultado = 'Error: $detalle';
       }
     });
   }
@@ -118,15 +123,40 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
               ),
             ),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Checkbox(
-                  value: _sensibleMayusculas,
-                  onChanged: (v) =>
-                      setState(() => _sensibleMayusculas = v ?? false),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Checkbox(
+                      value: _sensibleMayusculas,
+                      onChanged: (v) {
+                        setState(() => _sensibleMayusculas = v ?? false);
+                      },
+                    ),
+                    const Text(
+                      'Sensible a mayúsculas',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ],
                 ),
-                const Text('Sensible a mayúsculas',
-                    style: TextStyle(fontSize: 12)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Checkbox(
+                      value: _palabraCompleta,
+                      onChanged: (v) {
+                        setState(() => _palabraCompleta = v ?? false);
+                      },
+                    ),
+                    const Text(
+                      'Palabra completa',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ],
+                ),
               ],
             ),
             if (_mensajeResultado.isNotEmpty) ...[

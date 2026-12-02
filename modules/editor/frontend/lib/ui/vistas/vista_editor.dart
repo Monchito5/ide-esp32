@@ -1,5 +1,6 @@
 // Archivo: modules/editor/frontend/lib/ui/vistas/vista_editor.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 import '../../nucleo/editor_state.dart';
 import '../../nucleo/shortcut_manager.dart';
 import '../../servicios/api_editor.dart';
@@ -11,7 +12,7 @@ import '../componentes/menu_edit_widget.dart';
 /// Vista principal del modulo de edicion de codigo (Equipo Rojo).
 ///
 /// Integra la barra de menus, atajos, resaltado de sintaxis, busqueda/reemplazo
-/// y las utilidades completas requeridas para Arduino IDE 2.3.10.
+/// y soporte completo de temas TokensIde para Arduino IDE 2.3.10 / ESP-IDF.
 class VistaEditor extends StatefulWidget {
   const VistaEditor({
     super.key,
@@ -33,7 +34,6 @@ class _VistaEditorState extends State<VistaEditor> {
   @override
   void initState() {
     super.initState();
-    // Sincronizar scroll entre el editor y la barra de números de línea
     _scrollControllerTexto.addListener(() {
       if (_scrollControllerLineas.hasClients &&
           _scrollControllerLineas.offset != _scrollControllerTexto.offset) {
@@ -49,7 +49,7 @@ class _VistaEditorState extends State<VistaEditor> {
     super.dispose();
   }
 
-  void _abrirDialogoIrALinea() async {
+  Future<void> _abrirDialogoIrALinea() async {
     final linea = await DialogoIrALinea.mostrar(
       context,
       totalLineas: widget.editorState.totalLineas,
@@ -70,6 +70,8 @@ class _VistaEditorState extends State<VistaEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
+
     return ListenableBuilder(
       listenable: widget.editorState,
       builder: (context, _) {
@@ -81,122 +83,163 @@ class _VistaEditorState extends State<VistaEditor> {
         return EditorShortcutWrapper(
           editorState: state,
           onGoToLineRequested: _abrirDialogoIrALinea,
+          onReplaceInFilesRequested: _abrirDialogoReemplazarArchivos,
           child: Scaffold(
-            backgroundColor: const Color(0xFF1E1E1E), // Fondo oscuro VSCode
+            backgroundColor: tokens.lienzo,
             body: Column(
               children: [
-                // Barra de herramientas superior con menu Edit y botones rapidos
                 Container(
-                  color: const Color(0xFF2D2D2D),
+                  color: tokens.superficieElevada,
                   height: 34,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Row(
                     children: [
-                      // Menu desplegable Edit
                       MenuEditWidget(
                         editorState: state,
                         onGoToLineRequested: _abrirDialogoIrALinea,
                         onReplaceInFilesRequested:
                             _abrirDialogoReemplazarArchivos,
                       ),
-                      const VerticalDivider(
-                          width: 12,
-                          indent: 6,
-                          endIndent: 6,
-                          color: Colors.white24),
-                      // Botones rápidos con tooltips y atajos
+                      VerticalDivider(
+                        width: 12,
+                        indent: 6,
+                        endIndent: 6,
+                        color: tokens.bordeControl,
+                      ),
                       IconButton(
-                        icon: const Icon(Icons.undo,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.undo,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Deshacer (Ctrl+Z)',
                         onPressed: em.canUndo() ? em.undo : null,
                       ),
                       IconButton(
-                        icon: const Icon(Icons.redo,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.redo,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Rehacer (Ctrl+Y)',
                         onPressed: em.canRedo() ? em.redo : null,
                       ),
                       IconButton(
-                        icon: const Icon(Icons.content_cut,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.content_cut,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Cortar (Ctrl+X)',
                         onPressed: em.cut,
                       ),
                       IconButton(
-                        icon: const Icon(Icons.content_copy,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.content_copy,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Copiar (Ctrl+C)',
                         onPressed: em.copy,
                       ),
                       IconButton(
-                        icon: const Icon(Icons.content_paste,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.content_paste,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Pegar (Ctrl+V)',
                         onPressed: em.paste,
                       ),
-                      const VerticalDivider(
-                          width: 12,
-                          indent: 6,
-                          endIndent: 6,
-                          color: Colors.white24),
+                      VerticalDivider(
+                        width: 12,
+                        indent: 6,
+                        endIndent: 6,
+                        color: tokens.bordeControl,
+                      ),
                       IconButton(
-                        icon: const Icon(Icons.comment,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.comment,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Comentar / Descomentar (Ctrl+/)',
                         onPressed: em.toggleComment,
                       ),
                       IconButton(
-                        icon: const Icon(Icons.format_indent_increase,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.format_indent_increase,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Aumentar sangría (Ctrl+])',
                         onPressed: em.increaseIndent,
                       ),
                       IconButton(
-                        icon: const Icon(Icons.format_indent_decrease,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.format_indent_decrease,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Disminuir sangría (Ctrl+[)',
                         onPressed: em.decreaseIndent,
                       ),
                       IconButton(
-                        icon: const Icon(Icons.format_align_left,
-                            size: 16, color: Colors.greenAccent),
+                        icon: Icon(
+                          Icons.format_align_left,
+                          size: 16,
+                          color: tokens.exito,
+                        ),
                         tooltip: 'Formato automático (Shift+Alt+F)',
                         onPressed: em.autoFormatLocal,
                       ),
-                      const VerticalDivider(
-                          width: 12,
-                          indent: 6,
-                          endIndent: 6,
-                          color: Colors.white24),
+                      VerticalDivider(
+                        width: 12,
+                        indent: 6,
+                        endIndent: 6,
+                        color: tokens.bordeControl,
+                      ),
                       IconButton(
-                        icon: const Icon(Icons.search,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.search,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Buscar / Reemplazar (Ctrl+F)',
                         onPressed: () => sm.setBarraVisible(!sm.barraVisible),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.arrow_forward,
-                            size: 16, color: Colors.white70),
+                        icon: Icon(
+                          Icons.arrow_forward,
+                          size: 16,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Ir a línea... (Ctrl+G)',
                         onPressed: _abrirDialogoIrALinea,
                       ),
                       const Spacer(),
-                      // Control visual de tamaño de fuente
                       IconButton(
-                        icon: const Icon(Icons.remove,
-                            size: 14, color: Colors.white70),
+                        icon: Icon(
+                          Icons.remove,
+                          size: 14,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Reducir tamaño de fuente (Ctrl+-)',
                         onPressed: state.decreaseFontSize,
                       ),
                       Text(
                         '${state.tamanioFuente.toInt()} pt',
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.white70),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textoPrimario,
+                        ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.add,
-                            size: 14, color: Colors.white70),
+                        icon: Icon(
+                          Icons.add,
+                          size: 14,
+                          color: tokens.textoPrimario,
+                        ),
                         tooltip: 'Aumentar tamaño de fuente (Ctrl++)',
                         onPressed: state.increaseFontSize,
                       ),
@@ -204,21 +247,20 @@ class _VistaEditorState extends State<VistaEditor> {
                     ],
                   ),
                 ),
-
-                const Divider(
-                    height: 1, thickness: 1, color: Color(0xFF333333)),
-
-                // Área de edición con barra de números de línea sincronizada
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: tokens.bordeControl,
+                ),
                 Expanded(
                   child: Stack(
                     children: [
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Columna de números de línea dinámica
                           Container(
                             width: 46,
-                            color: const Color(0xFF1E1E1E),
+                            color: tokens.superficie,
                             child: ListView.builder(
                               controller: _scrollControllerLineas,
                               padding: const EdgeInsets.only(top: 8, bottom: 8),
@@ -237,8 +279,8 @@ class _VistaEditorState extends State<VistaEditor> {
                                     '$numLinea',
                                     style: TextStyle(
                                       color: esLineaActiva
-                                          ? Colors.white
-                                          : const Color(0xFF858585),
+                                          ? tokens.textoPrimario
+                                          : tokens.textoSecundario,
                                       fontSize: state.tamanioFuente * 0.85,
                                       fontFamily: 'monospace',
                                       fontWeight: esLineaActiva
@@ -250,25 +292,30 @@ class _VistaEditorState extends State<VistaEditor> {
                               },
                             ),
                           ),
-
-                          const VerticalDivider(
-                              width: 1, thickness: 1, color: Color(0xFF333333)),
-
-                          // Editor de texto enriquecido con resaltado de sintaxis
+                          VerticalDivider(
+                            width: 1,
+                            thickness: 1,
+                            color: tokens.bordeControl,
+                          ),
                           Expanded(
                             child: SingleChildScrollView(
                               controller: _scrollControllerTexto,
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
                               child: TextField(
+                                key: const Key('editor_campo_codigo'),
                                 controller: state.controller,
+                                onChanged: state.notificarEscrituraUsuario,
                                 maxLines: null,
                                 keyboardType: TextInputType.multiline,
+                                cursorColor: tokens.primario,
                                 style: TextStyle(
                                   fontFamily: 'monospace',
                                   fontSize: state.tamanioFuente,
                                   height: 1.5,
-                                  color: const Color(0xFFD4D4D4),
+                                  color: tokens.textoPrimario,
                                 ),
                                 decoration: const InputDecoration(
                                   isDense: true,
@@ -280,8 +327,6 @@ class _VistaEditorState extends State<VistaEditor> {
                           ),
                         ],
                       ),
-
-                      // Barra flotante de búsqueda y reemplazo (si está visible)
                       if (sm.barraVisible)
                         Positioned(
                           top: 0,
@@ -291,51 +336,62 @@ class _VistaEditorState extends State<VistaEditor> {
                     ],
                   ),
                 ),
-
-                const Divider(
-                    height: 1, thickness: 1, color: Color(0xFF333333)),
-
-                // Barra inferior de estado del editor
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: tokens.bordeControl,
+                ),
                 Container(
-                  color: const Color(0xFF007ACC), // Azul estilo VS Code
+                  color: tokens.superficie,
                   height: 22,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(
                     children: [
                       Text(
                         'Ln ${state.lineaActual}, Col ${state.columnaActual}',
-                        style:
-                            const TextStyle(fontSize: 11, color: Colors.white),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textoPrimario,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Text(
                         '${state.totalCaracteres} caracteres',
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.white70),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textoSecundario,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Text(
                         'Espacios: ${em.tamanoTabulacion}',
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.white70),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textoSecundario,
+                        ),
                       ),
                       const Spacer(),
                       Text(
                         'Zoom: ${(state.tamanioFuente / 14.0 * 100).toInt()}%',
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.white70),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textoSecundario,
+                        ),
                       ),
                       const SizedBox(width: 12),
-                      const Text(
+                      Text(
                         'UTF-8',
-                        style: TextStyle(fontSize: 11, color: Colors.white70),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textoSecundario,
+                        ),
                       ),
                       const SizedBox(width: 12),
-                      const Text(
+                      Text(
                         'C/C++ (ESP32-S3)',
                         style: TextStyle(
                           fontSize: 11,
-                          color: Colors.white,
+                          color: tokens.primario,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

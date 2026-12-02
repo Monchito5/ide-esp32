@@ -1,13 +1,14 @@
 // Archivo: modules/editor/frontend/lib/nucleo/syntax_highlighter.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
-/// Controlador de texto con resaltado de sintaxis C/C++/Arduino para ESP32.
+/// Controlador de texto con resaltado de sintaxis C/C++/Arduino/ESP-IDF.
 ///
 /// Responsabilidad asignada a Dev B (Cesar).
 class CppSyntaxHighlighterController extends TextEditingController {
   CppSyntaxHighlighterController({super.text});
 
-  // Palabras reservadas estándar de C/C++
+  // Palabras reservadas estandar de C/C++
   static final Set<String> _palabrasReservadas = {
     'auto',
     'break',
@@ -61,7 +62,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'while',
   };
 
-  // Tipos de datos en C/C++ y embebidos ESP32
+  // Tipos de datos en C/C++, FreeRTOS y embebidos ESP32 / ESP-IDF
   static final Set<String> _tiposDatos = {
     'void',
     'bool',
@@ -85,14 +86,29 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'String',
     'esp_err_t',
     'gpio_num_t',
+    'gpio_config_t',
+    'uart_port_t',
+    'i2c_port_t',
+    'spi_host_device_t',
+    'nvs_handle_t',
+    'esp_chip_info_t',
     'TaskHandle_t',
     'QueueHandle_t',
+    'SemaphoreHandle_t',
+    'TimerHandle_t',
+    'EventGroupHandle_t',
+    'TickType_t',
+    'BaseType_t',
+    'UBaseType_t',
   };
 
-  // Funciones y constantes integradas de Arduino y ESP32
+  // Funciones, macros y constantes de Arduino, FreeRTOS y Espressif ESP-IDF
   static final Set<String> _builtinsArduinoEsp32 = {
     'setup',
     'loop',
+    'app_main',
+    'printf',
+    'snprintf',
     'pinMode',
     'digitalWrite',
     'digitalRead',
@@ -135,20 +151,63 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'RISING',
     'esp_restart',
     'esp_deep_sleep_start',
+    'esp_chip_info',
+    'nvs_flash_init',
+    'gpio_set_direction',
+    'gpio_set_level',
+    'gpio_get_level',
+    'gpio_reset_pin',
     'vTaskDelay',
+    'vTaskDelete',
     'xTaskCreate',
+    'pdMS_TO_TICKS',
+    'pdTRUE',
+    'pdFALSE',
+    'portMAX_DELAY',
+    'ESP_LOGI',
+    'ESP_LOGW',
+    'ESP_LOGE',
+    'ESP_LOGD',
+    'ESP_LOGV',
+    'ESP_ERROR_CHECK',
+    'ESP_OK',
+    'ESP_FAIL',
   };
 
-  // Estilos de color para la sintaxis (Estilo Arduino IDE 2 / VSCode)
-  static const Color colorPalabraClave = Color(0xFFC586C0); // Magenta/Púrpura
-  static const Color colorTipoDato = Color(0xFF4EC9B0); // Verde azulado
-  static const Color colorBuiltin = Color(0xFFDCDCAA); // Amarillo claro
-  static const Color colorString = Color(0xFFCE9178); // Naranja rojizo
-  static const Color colorNumero = Color(0xFFB5CEA8); // Verde menta
-  static const Color colorComentario = Color(0xFF6A9955); // Verde oliva
-  static const Color colorDirectiva = Color(0xFF9CDCFE); // Azul cielo
-  static const Color colorOperador = Color(0xFFD4D4D4); // Blanco/Gris claro
+  // Estilos de color en tema oscuro (Estilo Arduino IDE 2 / VSCode)
+  static const Color colorPalabraClave = Color(0xFFC586C0);
+  static const Color colorTipoDato = Color(0xFF4EC9B0);
+  static const Color colorBuiltin = Color(0xFFDCDCAA);
+  static const Color colorString = Color(0xFFCE9178);
+  static const Color colorNumero = Color(0xFFB5CEA8);
+  static const Color colorComentario = Color(0xFF6A9955);
+  static const Color colorDirectiva = Color(0xFF9CDCFE);
+  static const Color colorOperador = Color(0xFFD4D4D4);
   static const Color colorTextoPorDefecto = Color(0xFFD4D4D4);
+
+  // Estilos de color en tema claro (Contraste WCAG 2.2 AA)
+  static const Color _claroPalabraClave = Color(0xFF7A1FA2);
+  static const Color _claroTipoDato = Color(0xFF00695C);
+  static const Color _claroBuiltin = Color(0xFF795E26);
+  static const Color _claroString = Color(0xFFA31515);
+  static const Color _claroNumero = Color(0xFF098658);
+  static const Color _claroComentario = Color(0xFF008000);
+  static const Color _claroDirectiva = Color(0xFF0B6FA4);
+
+  static final RegExp _numeroRegex = RegExp(
+    r'^(0x[0-9a-fA-F]+|\d+(\.\d+)?)$',
+  );
+
+  static final RegExp _tokenRegex = RegExp(
+    r'(/\*[\s\S]*?\*/|//[^\n]*)'
+    r'|(#[a-zA-Z_]+[^\n]*)'
+    r'|("([^"\\]|\\.)*"|'
+    r"'([^'\\]|\\.)*')"
+    r'|\b(0x[0-9a-fA-F]+|\d+(\.\d+)?)\b'
+    r'|([a-zA-Z_][a-zA-Z0-9_]*)'
+    r'|([{}()\[\],;.+\-*/%=!<>|&~^?:]+)',
+    multiLine: true,
+  );
 
   @override
   TextSpan buildTextSpan({
@@ -163,104 +222,117 @@ class CppSyntaxHighlighterController extends TextEditingController {
       return TextSpan(style: style, text: '');
     }
 
+    final TokensIde tokens = TokensIde.of(context);
+    final bool oscuro = tokens.esOscuro;
+
+    final Color cClave = oscuro ? colorPalabraClave : _claroPalabraClave;
+    final Color cTipo = oscuro ? colorTipoDato : _claroTipoDato;
+    final Color cBuiltin = oscuro ? colorBuiltin : _claroBuiltin;
+    final Color cString = oscuro ? colorString : _claroString;
+    final Color cNumero = oscuro ? colorNumero : _claroNumero;
+    final Color cComentario = oscuro ? colorComentario : _claroComentario;
+    final Color cDirectiva = oscuro ? colorDirectiva : _claroDirectiva;
+    final Color cBase = oscuro ? colorTextoPorDefecto : tokens.textoPrimario;
+
     final TextStyle baseStyle = (style ?? const TextStyle()).copyWith(
       fontFamily: 'monospace',
-      color: colorTextoPorDefecto,
-    );
-
-    // Expresión regular para tokenizar C/C++
-    // 1: Comentarios de bloque /* ... */ o una línea // ...
-    // 2: Directivas #include, #define
-    // 3: Cadenas "..." o '...'
-    // 4: Números (hexadecimal 0x... o decimal)
-    // 5: Palabras / Identificadores
-    // 6: Operadores y otros
-    final RegExp tokenRegex = RegExp(
-      r'(/\*[\s\S]*?\*/|//[^\n]*)' // 1: Comentarios
-      r'|(#[a-zA-Z_]+[^\n]*)' // 2: Preprocesador
-      r'|("([^"\\]|\\.)*"|'
-      r"'([^'\\]|\\.)*')" // 3: Cadenas y chars
-      r'|\b(0x[0-9a-fA-F]+|\d+(\.\d+)?)\b' // 4: Números
-      r'|([a-zA-Z_][a-zA-Z0-9_]*)' // 5: Identificadores
-      r'|([{}()\[\],;.+\-*/%=!<>|&~^?:]+)', // 6: Símbolos
-      multiLine: true,
+      color: cBase,
     );
 
     int ultimoIndice = 0;
 
-    for (final Match match in tokenRegex.allMatches(codigo)) {
+    for (final Match match in _tokenRegex.allMatches(codigo)) {
       if (match.start > ultimoIndice) {
-        spans.add(TextSpan(
-          text: codigo.substring(ultimoIndice, match.start),
-          style: baseStyle,
-        ));
+        spans.add(
+          TextSpan(
+            text: codigo.substring(ultimoIndice, match.start),
+            style: baseStyle,
+          ),
+        );
       }
 
       final String matchText = match.group(0)!;
 
       if (matchText.startsWith('//') || matchText.startsWith('/*')) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(
-            color: colorComentario,
-            fontStyle: FontStyle.italic,
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(
+              color: cComentario,
+              fontStyle: FontStyle.italic,
+            ),
           ),
-        ));
+        );
       } else if (matchText.startsWith('#')) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(
-            color: colorDirectiva,
-            fontWeight: FontWeight.bold,
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(
+              color: cDirectiva,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-        ));
+        );
       } else if (matchText.startsWith('"') || matchText.startsWith("'")) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(color: colorString),
-        ));
-      } else if (RegExp(r'^(0x[0-9a-fA-F]+|\d+(\.\d+)?)$')
-          .hasMatch(matchText)) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(color: colorNumero),
-        ));
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(color: cString),
+          ),
+        );
+      } else if (_numeroRegex.hasMatch(matchText)) {
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(color: cNumero),
+          ),
+        );
       } else if (_palabrasReservadas.contains(matchText)) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(
-            color: colorPalabraClave,
-            fontWeight: FontWeight.bold,
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(
+              color: cClave,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-        ));
+        );
       } else if (_tiposDatos.contains(matchText)) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(
-            color: colorTipoDato,
-            fontWeight: FontWeight.w600,
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(
+              color: cTipo,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ));
+        );
       } else if (_builtinsArduinoEsp32.contains(matchText)) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(color: colorBuiltin),
-        ));
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(color: cBuiltin),
+          ),
+        );
       } else {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle,
-        ));
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle,
+          ),
+        );
       }
 
       ultimoIndice = match.end;
     }
 
     if (ultimoIndice < codigo.length) {
-      spans.add(TextSpan(
-        text: codigo.substring(ultimoIndice),
-        style: baseStyle,
-      ));
+      spans.add(
+        TextSpan(
+          text: codigo.substring(ultimoIndice),
+          style: baseStyle,
+        ),
+      );
     }
 
     return TextSpan(style: baseStyle, children: spans);

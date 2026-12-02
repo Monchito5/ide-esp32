@@ -1,8 +1,9 @@
 // Archivo: modules/editor/frontend/lib/ui/componentes/menu_edit_widget.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 import '../../nucleo/editor_state.dart';
 
-/// Menu desplegable "Edit" conforme a la seccion 11 del documento de Equipo Rojo.
+/// Menu desplegable "Edit" conforme a la seccion 11 del documento Equipo Rojo.
 class MenuEditWidget extends StatelessWidget {
   const MenuEditWidget({
     super.key,
@@ -17,13 +18,19 @@ class MenuEditWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
+
     return PopupMenuButton<String>(
       tooltip: 'Menú Editar',
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         child: Text(
           'Editar',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: tokens.textoPrimario,
+          ),
         ),
       ),
       onSelected: (accion) async {
@@ -57,8 +64,9 @@ class MenuEditWidget extends StatelessWidget {
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content:
-                      Text('Código copiado en formato Markdown para foro.'),
+                  content: Text(
+                    'Código copiado en formato Markdown para foro.',
+                  ),
                   duration: Duration(seconds: 2),
                 ),
               );
@@ -111,32 +119,68 @@ class MenuEditWidget extends StatelessWidget {
         _item('copyForForum', 'Copiar para foro (Markdown)', '', Icons.forum),
         const PopupMenuDivider(),
         _item('comment', 'Comentar / Descomentar', 'Ctrl+/', Icons.comment),
-        _item('increaseIndent', 'Aumentar sangría', 'Ctrl+]',
-            Icons.format_indent_increase),
-        _item('decreaseIndent', 'Disminuir sangría', 'Ctrl+[',
-            Icons.format_indent_decrease),
-        _item('autoFormat', 'Formato automático (Auto Format)', 'Shift+Alt+F',
-            Icons.format_align_left),
+        _item(
+          'increaseIndent',
+          'Aumentar sangría',
+          'Ctrl+]',
+          Icons.format_indent_increase,
+        ),
+        _item(
+          'decreaseIndent',
+          'Disminuir sangría',
+          'Ctrl+[',
+          Icons.format_indent_decrease,
+        ),
+        _item(
+          'autoFormat',
+          'Formato automático (Auto Format)',
+          'Shift+Alt+F',
+          Icons.format_align_left,
+        ),
         const PopupMenuDivider(),
         _item('find', 'Buscar (Find)', 'Ctrl+F', Icons.search),
         _item('findNext', 'Buscar siguiente', 'F3', Icons.arrow_downward),
         _item(
-            'findPrevious', 'Buscar anterior', 'Shift+F3', Icons.arrow_upward),
-        _item('useSelectionForFind', 'Usar selección para buscar', 'Ctrl+E',
-            Icons.find_in_page),
-        _item('replaceInFiles', 'Reemplazar en archivos...', 'Ctrl+Shift+F',
-            Icons.find_replace),
+          'findPrevious',
+          'Buscar anterior',
+          'Shift+F3',
+          Icons.arrow_upward,
+        ),
+        _item(
+          'useSelectionForFind',
+          'Usar selección para buscar',
+          'Ctrl+E',
+          Icons.find_in_page,
+        ),
+        _item(
+          'replaceInFiles',
+          'Reemplazar en archivos...',
+          'Ctrl+Shift+F',
+          Icons.find_replace,
+        ),
         const PopupMenuDivider(),
-        _item('increaseFontSize', 'Aumentar tamaño de fuente', 'Ctrl++',
-            Icons.zoom_in),
-        _item('decreaseFontSize', 'Disminuir tamaño de fuente', 'Ctrl+-',
-            Icons.zoom_out),
+        _item(
+          'increaseFontSize',
+          'Aumentar tamaño de fuente',
+          'Ctrl++',
+          Icons.zoom_in,
+        ),
+        _item(
+          'decreaseFontSize',
+          'Disminuir tamaño de fuente',
+          'Ctrl+-',
+          Icons.zoom_out,
+        ),
       ],
     );
   }
 
   PopupMenuItem<String> _item(
-      String valor, String titulo, String atajo, IconData icono) {
+    String valor,
+    String titulo,
+    String atajo,
+    IconData icono,
+  ) {
     return PopupMenuItem<String>(
       value: valor,
       height: 32,
@@ -144,7 +188,12 @@ class MenuEditWidget extends StatelessWidget {
         children: [
           Icon(icono, size: 16, color: Colors.blueGrey),
           const SizedBox(width: 8),
-          Expanded(child: Text(titulo, style: const TextStyle(fontSize: 12))),
+          Expanded(
+            child: Text(
+              titulo,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
           if (atajo.isNotEmpty)
             Text(
               atajo,

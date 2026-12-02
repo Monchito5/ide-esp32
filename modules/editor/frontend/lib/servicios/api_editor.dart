@@ -4,21 +4,28 @@ import 'package:http/http.dart' as http;
 
 /// Cliente HTTP para el backend del modulo Editor.
 class ApiEditor {
-  ApiEditor({String? urlBase, http.Client? cliente})
-      : urlBase = urlBase ?? 'http://127.0.0.1:8765/api/v1/editor',
+  ApiEditor({
+    String? urlBase,
+    http.Client? cliente,
+  })  : urlBase = urlBase ?? 'http://127.0.0.1:8765/api/v1/editor',
         _cliente = cliente ?? http.Client();
 
   final String urlBase;
   final http.Client _cliente;
 
   /// Formatea codigo C/C++/Arduino mediante el backend.
-  Future<Map<String, dynamic>> formatearCodigo(String codigo,
-      {int tabSize = 2}) async {
+  Future<Map<String, dynamic>> formatearCodigo(
+    String codigo, {
+    int tabSize = 2,
+  }) async {
     try {
       final respuesta = await _cliente.post(
         Uri.parse('$urlBase/formato'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'codigo': codigo, 'tab_size': tabSize}),
+        body: jsonEncode({
+          'codigo': codigo,
+          'tab_size': tabSize,
+        }),
       );
       if (respuesta.statusCode == 200) {
         return jsonDecode(respuesta.body) as Map<String, dynamic>;
@@ -26,13 +33,13 @@ class ApiEditor {
       return {
         'exitoso': false,
         'codigo_formateado': codigo,
-        'error': 'Error HTTP ${respuesta.statusCode}'
+        'error': 'Error HTTP ${respuesta.statusCode}',
       };
     } catch (e) {
       return {
         'exitoso': false,
         'codigo_formateado': codigo,
-        'error': e.toString()
+        'error': e.toString(),
       };
     }
   }
@@ -70,6 +77,7 @@ class ApiEditor {
     String reemplazo, {
     String? directorio,
     bool sensibleMayusculas = false,
+    bool palabraCompleta = false,
   }) async {
     try {
       final respuesta = await _cliente.post(
@@ -80,6 +88,7 @@ class ApiEditor {
           'reemplazo': reemplazo,
           'directorio': directorio,
           'sensible_mayusculas': sensibleMayusculas,
+          'palabra_completa': palabraCompleta,
         }),
       );
       if (respuesta.statusCode == 200) {
@@ -94,13 +103,34 @@ class ApiEditor {
   /// Obtiene la configuracion guardada del editor.
   Future<Map<String, dynamic>> obtenerConfiguracion() async {
     try {
-      final respuesta = await _cliente.get(Uri.parse('$urlBase/configuracion'));
+      final respuesta = await _cliente.get(
+        Uri.parse('$urlBase/configuracion'),
+      );
       if (respuesta.statusCode == 200) {
         return jsonDecode(respuesta.body) as Map<String, dynamic>;
       }
       return {};
     } catch (_) {
       return {};
+    }
+  }
+
+  /// Actualiza la configuracion persistida del editor.
+  Future<Map<String, dynamic>> actualizarConfiguracion(
+    Map<String, dynamic> valores,
+  ) async {
+    try {
+      final respuesta = await _cliente.put(
+        Uri.parse('$urlBase/configuracion'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(valores),
+      );
+      if (respuesta.statusCode == 200) {
+        return jsonDecode(respuesta.body) as Map<String, dynamic>;
+      }
+      return {'exitoso': false};
+    } catch (e) {
+      return {'exitoso': false, 'error': e.toString()};
     }
   }
 }

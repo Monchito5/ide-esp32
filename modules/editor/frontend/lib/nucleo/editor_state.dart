@@ -5,9 +5,9 @@ import 'edit_manager.dart';
 import 'search_manager.dart';
 import 'syntax_highlighter.dart';
 
-/// Estado global del editor de código (Editor View Settings y Core).
+/// Estado global del editor de codigo (Editor View Settings y Core).
 ///
-/// Responsabilidad compartida: Dev A (Editor Core), Dev C (View Settings y Atajos).
+/// Responsabilidad compartida: Dev A (Editor Core), Dev C (View Settings).
 class EditorState extends ChangeNotifier {
   EditorState({String? codigoInicial}) {
     controller = CppSyntaxHighlighterController(
@@ -38,7 +38,7 @@ class EditorState extends ChangeNotifier {
   late final EditManager editManager;
   late final SearchManager searchManager;
 
-  // REQ-018 y REQ-019: Ajuste visual de tamaño de fuente
+  // REQ-018 y REQ-019: Ajuste visual de tamano de fuente
   double _tamanioFuente = 14.0;
   static const double tamanioMinimo = 8.0;
   static const double tamanioMaximo = 36.0;
@@ -53,6 +53,11 @@ class EditorState extends ChangeNotifier {
   int get columnaActual => _columnaActual;
   int get totalLineas => controller.text.split('\n').length;
   int get totalCaracteres => controller.text.length;
+
+  /// Notifica un cambio originado por escritura manual en el TextField.
+  void notificarEscrituraUsuario(String nuevoTexto) {
+    editManager.registrarEscrituraUsuario(nuevoTexto);
+  }
 
   void _alCambiarTexto() {
     _actualizarPosicionCursor();
@@ -89,7 +94,7 @@ class EditorState extends ChangeNotifier {
     }
   }
 
-  /// Restablece el tamaño de fuente al valor predeterminado (14px)
+  /// Restablece el tamano de fuente al valor predeterminado (14px)
   void resetFontSize() {
     _tamanioFuente = 14.0;
     notifyListeners();

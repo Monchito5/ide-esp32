@@ -10,9 +10,10 @@ from editor_backend.controllers.config_controller import (
 from editor_backend.controllers.format_controller import formatear_codigo_cpp
 from editor_backend.controllers.search_controller import (
     buscar_en_archivos,
+    obtener_historial_busqueda,
     reemplazar_en_archivos,
 )
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from ide_core.config.constants import PREFIJO_API
@@ -37,6 +38,7 @@ class SolicitudReemplazoArchivos(BaseModel):
     reemplazo: str
     directorio: Optional[str] = None
     sensible_mayusculas: bool = False
+    palabra_completa: bool = False
 
 
 class SolicitudConfiguracion(BaseModel):
@@ -70,7 +72,14 @@ def api_reemplazar_archivos(peticion: SolicitudReemplazoArchivos) -> dict:
         peticion.reemplazo,
         peticion.directorio,
         peticion.sensible_mayusculas,
+        peticion.palabra_completa,
     )
+
+
+@router.get("/historial-busqueda", summary="Obtener historial de búsquedas del editor")
+def api_historial_busqueda(limite: int = Query(default=20, ge=1, le=100)) -> dict:
+    historial = obtener_historial_busqueda(limite)
+    return {"total": len(historial), "historial": historial}
 
 
 @router.get("/configuracion", summary="Obtener configuración del editor")

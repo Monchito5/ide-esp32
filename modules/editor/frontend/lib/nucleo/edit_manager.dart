@@ -32,33 +32,98 @@ class EditManager {
   final List<SnapshotEdicion> _historialUndo = [];
   final List<SnapshotEdicion> _historialRedo = [];
   static const int _maxHistorial = 100;
+  static final RegExp _separadorPalabraRegex = RegExp(r'[\s;{}(),\[\]]');
+
   bool _enOperacionHistorial = false;
+  bool _coalesciendoPalabra = false;
+  String _textoPrevioUsuario = '';
+  TextSelection _seleccionPreviaUsuario = const TextSelection.collapsed(
+    offset: 0,
+  );
 
   void _guardarSnapshotInicial() {
-    _historialUndo.add(SnapshotEdicion(
-      texto: controller.text,
-      seleccion: controller.selection,
-    ));
+    _textoPrevioUsuario = controller.text;
+    _seleccionPreviaUsuario = controller.selection;
+    _historialUndo.add(
+      SnapshotEdicion(
+        texto: controller.text,
+        seleccion: controller.selection,
+      ),
+    );
   }
 
-  /// Registra el estado actual antes de aplicar una modificacion.
-  void registrarCambio() {
-    if (_enOperacionHistorial) return;
-
+  void _insertarSnapshot(SnapshotEdicion snapshot) {
     if (_historialUndo.isNotEmpty &&
-        _historialUndo.last.texto == controller.text) {
+        _historialUndo.last.texto == snapshot.texto) {
       return;
     }
-
-    _historialUndo.add(SnapshotEdicion(
-      texto: controller.text,
-      seleccion: controller.selection,
-    ));
-
+    _historialUndo.add(snapshot);
     if (_historialUndo.length > _maxHistorial) {
       _historialUndo.removeAt(0);
     }
+  }
+
+  /// Registra el estado actual antes de aplicar una modificacion programatica.
+  void registrarCambio() {
+    if (_enOperacionHistorial) return;
+
+    _coalesciendoPalabra = false;
+    _insertarSnapshot(
+      SnapshotEdicion(
+        texto: controller.text,
+        seleccion: controller.selection,
+      ),
+    );
+    _textoPrevioUsuario = controller.text;
+    _seleccionPreviaUsuario = controller.selection;
     _historialRedo.clear();
+  }
+
+  /// Registra cambios provenientes de escritura manual agrupando por palabra.
+  void registrarEscrituraUsuario(String nuevoTexto) {
+    if (_enOperacionHistorial) {
+      _textoPrevioUsuario = nuevoTexto;
+      _seleccionPreviaUsuario = controller.selection;
+      return;
+    }
+    if (nuevoTexto == _textoPrevioUsuario) {
+      _seleccionPreviaUsuario = controller.selection;
+      return;
+    }
+
+    _historialRedo.clear();
+    final int delta = (nuevoTexto.length - _textoPrevioUsuario.length).abs();
+
+    if (delta > 1) {
+      _insertarSnapshot(
+        SnapshotEdicion(
+          texto: _textoPrevioUsuario,
+          seleccion: _seleccionPreviaUsuario,
+        ),
+      );
+      _coalesciendoPalabra = false;
+    } else {
+      final int cursor = controller.selection.baseOffset;
+      final bool esSeparador = nuevoTexto.length > _textoPrevioUsuario.length &&
+          cursor > 0 &&
+          cursor <= nuevoTexto.length &&
+          _separadorPalabraRegex.hasMatch(nuevoTexto[cursor - 1]);
+
+      if (esSeparador) {
+        _coalesciendoPalabra = false;
+      } else if (!_coalesciendoPalabra) {
+        _insertarSnapshot(
+          SnapshotEdicion(
+            texto: _textoPrevioUsuario,
+            seleccion: _seleccionPreviaUsuario,
+          ),
+        );
+        _coalesciendoPalabra = true;
+      }
+    }
+
+    _textoPrevioUsuario = nuevoTexto;
+    _seleccionPreviaUsuario = controller.selection;
   }
 
   // --- REQ-001: Undo ---
@@ -70,12 +135,15 @@ class EditManager {
   void undo() {
     if (!canUndo()) return;
     _enOperacionHistorial = true;
+    _coalesciendoPalabra = false;
 
     // Guardar estado actual en Redo
-    _historialRedo.add(SnapshotEdicion(
-      texto: controller.text,
-      seleccion: controller.selection,
-    ));
+    _historialRedo.add(
+      SnapshotEdicion(
+        texto: controller.text,
+        seleccion: controller.selection,
+      ),
+    );
 
     if (_historialUndo.last.texto == controller.text &&
         _historialUndo.length > 1) {
@@ -87,6 +155,8 @@ class EditManager {
       text: anterior.texto,
       selection: anterior.seleccion,
     );
+    _textoPrevioUsuario = anterior.texto;
+    _seleccionPreviaUsuario = anterior.seleccion;
 
     _enOperacionHistorial = false;
   }
@@ -97,17 +167,22 @@ class EditManager {
   void redo() {
     if (!canRedo()) return;
     _enOperacionHistorial = true;
+    _coalesciendoPalabra = false;
 
     final SnapshotEdicion siguiente = _historialRedo.removeLast();
-    _historialUndo.add(SnapshotEdicion(
-      texto: siguiente.texto,
-      seleccion: siguiente.seleccion,
-    ));
+    _insertarSnapshot(
+      SnapshotEdicion(
+        texto: siguiente.texto,
+        seleccion: siguiente.seleccion,
+      ),
+    );
 
     controller.value = TextEditingValue(
       text: siguiente.texto,
       selection: siguiente.seleccion,
     );
+    _textoPrevioUsuario = siguiente.texto;
+    _seleccionPreviaUsuario = siguiente.seleccion;
 
     _enOperacionHistorial = false;
   }
@@ -132,11 +207,15 @@ class EditManager {
 
     final String antes = seleccion.textBefore(controller.text);
     final String despues = seleccion.textAfter(controller.text);
+    final String nuevoTexto = '$antes$despues';
+    final nuevaSeleccion = TextSelection.collapsed(offset: antes.length);
 
     controller.value = TextEditingValue(
-      text: '$antes$despues',
-      selection: TextSelection.collapsed(offset: antes.length),
+      text: nuevoTexto,
+      selection: nuevaSeleccion,
     );
+    _textoPrevioUsuario = nuevoTexto;
+    _seleccionPreviaUsuario = nuevaSeleccion;
   }
 
   // --- REQ-006: Paste ---
@@ -156,11 +235,14 @@ class EditManager {
 
     final nuevoTexto = '$antes$textoPegar$despues';
     final nuevoCursor = antes.length + textoPegar.length;
+    final nuevaSeleccion = TextSelection.collapsed(offset: nuevoCursor);
 
     controller.value = TextEditingValue(
       text: nuevoTexto,
-      selection: TextSelection.collapsed(offset: nuevoCursor),
+      selection: nuevaSeleccion,
     );
+    _textoPrevioUsuario = nuevoTexto;
+    _seleccionPreviaUsuario = nuevaSeleccion;
   }
 
   // --- REQ-007: Select All ---
@@ -171,7 +253,7 @@ class EditManager {
     );
   }
 
-  // --- REQ-008 / REQ-022: Go to Line (1-indexed con validación) ---
+  // --- REQ-008 / REQ-022: Go to Line (1-indexed con validacion) ---
   bool goToLine(int numeroLinea) {
     final lineas = controller.text.split('\n');
     final totalLineas = lineas.length;
@@ -182,7 +264,7 @@ class EditManager {
 
     int offset = 0;
     for (int i = 0; i < numeroLinea - 1; i++) {
-      offset += lineas[i].length + 1; // +1 por el salto de línea
+      offset += lineas[i].length + 1; // +1 por el salto de linea
     }
 
     final longitudLinea = lineas[numeroLinea - 1].length;
@@ -209,10 +291,10 @@ class EditManager {
     final String texto = controller.text;
     final TextSelection seleccion = controller.selection;
 
-    final int start = min(seleccion.start, seleccion.end);
-    final int end = max(seleccion.start, seleccion.end);
+    final int start = max(0, min(seleccion.start, seleccion.end));
+    final int end = max(0, max(seleccion.start, seleccion.end));
 
-    // Encontrar líneas afectadas
+    // Encontrar lineas afectadas
     final lineas = texto.split('\n');
     int acumulado = 0;
     int inicioLineaIndex = 0;
@@ -230,7 +312,7 @@ class EditManager {
       acumulado = finLineaActual + 1;
     }
 
-    // Verificar si todas las líneas seleccionadas ya están comentadas con //
+    // Verificar si todas las lineas seleccionadas ya estan comentadas con //
     bool todasComentadas = true;
     for (int i = inicioLineaIndex; i <= finLineaIndex; i++) {
       if (lineas[i].trim().isNotEmpty &&
@@ -242,7 +324,6 @@ class EditManager {
 
     for (int i = inicioLineaIndex; i <= finLineaIndex; i++) {
       if (todasComentadas) {
-        // Descomentar
         final primerComentario = lineas[i].indexOf('//');
         if (primerComentario != -1) {
           final antes = lineas[i].substring(0, primerComentario);
@@ -251,7 +332,6 @@ class EditManager {
           lineas[i] = '$antes$despues';
         }
       } else {
-        // Comentar
         if (lineas[i].trim().isNotEmpty) {
           lineas[i] = '// ${lineas[i]}';
         }
@@ -259,8 +339,11 @@ class EditManager {
     }
 
     controller.text = lineas.join('\n');
-    controller.selection =
-        TextSelection.collapsed(offset: min(start, controller.text.length));
+    controller.selection = TextSelection.collapsed(
+      offset: min(start, controller.text.length),
+    );
+    _textoPrevioUsuario = controller.text;
+    _seleccionPreviaUsuario = controller.selection;
   }
 
   // --- REQ-011: Increase Indent ---
@@ -270,8 +353,8 @@ class EditManager {
     final lineas = controller.text.split('\n');
     final seleccion = controller.selection;
 
-    final int start = min(seleccion.start, seleccion.end);
-    final int end = max(seleccion.start, seleccion.end);
+    final int start = max(0, min(seleccion.start, seleccion.end));
+    final int end = max(0, max(seleccion.start, seleccion.end));
 
     int acumulado = 0;
     int deltaTotal = 0;
@@ -294,13 +377,16 @@ class EditManager {
     controller.text = nuevoTexto;
     if (start == end) {
       controller.selection = TextSelection.collapsed(
-          offset: min(start + deltaInicio, nuevoTexto.length));
+        offset: min(start + deltaInicio, nuevoTexto.length),
+      );
     } else {
       controller.selection = TextSelection(
         baseOffset: min(start, nuevoTexto.length),
         extentOffset: min(end + deltaTotal, nuevoTexto.length),
       );
     }
+    _textoPrevioUsuario = controller.text;
+    _seleccionPreviaUsuario = controller.selection;
   }
 
   // --- REQ-012: Decrease Indent ---
@@ -310,8 +396,8 @@ class EditManager {
     final lineas = controller.text.split('\n');
     final seleccion = controller.selection;
 
-    final int start = min(seleccion.start, seleccion.end);
-    final int end = max(seleccion.start, seleccion.end);
+    final int start = max(0, min(seleccion.start, seleccion.end));
+    final int end = max(0, max(seleccion.start, seleccion.end));
 
     int acumulado = 0;
     int removidosTotal = 0;
@@ -339,14 +425,17 @@ class EditManager {
     final nuevoTexto = lineas.join('\n');
     controller.text = nuevoTexto;
     if (start == end) {
-      controller.selection =
-          TextSelection.collapsed(offset: max(0, start - removidosInicio));
+      controller.selection = TextSelection.collapsed(
+        offset: max(0, start - removidosInicio),
+      );
     } else {
       controller.selection = TextSelection(
         baseOffset: max(0, min(start, nuevoTexto.length)),
         extentOffset: max(0, min(end - removidosTotal, nuevoTexto.length)),
       );
     }
+    _textoPrevioUsuario = controller.text;
+    _seleccionPreviaUsuario = controller.selection;
   }
 
   // --- REQ-013: Auto Format local ---
@@ -387,5 +476,7 @@ class EditManager {
 
     controller.text = resultado.join('\n');
     controller.selection = const TextSelection.collapsed(offset: 0);
+    _textoPrevioUsuario = controller.text;
+    _seleccionPreviaUsuario = controller.selection;
   }
 }
