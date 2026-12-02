@@ -34,4 +34,5 @@ MODULOS_REGISTRADOS = [
     "sketch_backend.modulo",
     "editor_backend.modulo",
     "menu_log_backend.modulo",
+    "compilador_backend.modulo",
 ]

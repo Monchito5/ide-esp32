@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=65.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "compilador-backend"
+version = "1.0.0"
+description = "Modulo Compilador ESP-IDF integrado (compilacion, diagnosticos y flasheo WS/HTTP)."
+requires-python = ">=3.11"
+
+dependencies = []
+
+[tool.setuptools]
+packages = [
+    "compilador_backend",
+    "compilador_backend.utils",
+    "compilador_backend.controllers",
+]
+package-dir = {"" = "."}
+
+[tool.black]
+line-length = 100
+
+[tool.isort]
+profile = "black"
+known_first_party = ["compilador_backend", "ide_core", "sketch_backend", "menu_log_backend"]
+
+[tool.pytest.ini_options]
+testpaths = ["pruebas"]
+python_files = ["test_*.py"]
+addopts = "-v --tb=short"

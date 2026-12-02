@@ -27,6 +27,8 @@ dependencies:
     path: ../../modules/sketch/frontend
   menu_log_ui:
     path: ../../modules/menu-log/frontend
+  compilador_ui:
+    path: ../../modules/compilador/frontend
 
 dev_dependencies:
   flutter_test:

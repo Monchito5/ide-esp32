@@ -5,6 +5,7 @@
 
 import 'package:archivo_ui/archivo_ui.dart';
 import 'package:ayuda_ui/ayuda_ui.dart';
+import 'package:compilador_ui/compilador_ui.dart';
 import 'package:editor_ui/editor_ui.dart';
 import 'package:herramientas_ui/herramientas_ui.dart';
 import 'package:ide_core/ide_core.dart';
@@ -26,5 +27,6 @@ List<ModuloIde> construirModulos() {
     ModuloMenuLog(),
     const ModuloAyuda(),
     ModuloSimulacion(),
+    ModuloCompilador(),
   ];
 }
