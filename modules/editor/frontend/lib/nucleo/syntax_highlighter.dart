@@ -2,18 +2,30 @@
 import 'package:flutter/material.dart';
 import 'package:ide_core/ide_core.dart';
 
-/// Controlador de texto con resaltado de sintaxis C/C++/Arduino/ESP-IDF.
-///
-/// Responsabilidad asignada a Dev B (Cesar).
+/// Controlador de texto con resaltado de sintaxis C/C++/ESP-IDF/Arduino.
 class CppSyntaxHighlighterController extends TextEditingController {
   CppSyntaxHighlighterController({super.text});
 
   String? _ultimoCodigoCache;
-  int? _ultimaVarianteCache;
+  int? _ultimaFirmaTemaCache;
   double? _ultimoFontSizeCache;
   TextSpan? _spanCacheado;
 
-  // Palabras reservadas estandar de C/C++
+  static final RegExp _tokenRegex = RegExp(
+    r'(/\*[\s\S]*?\*/|//[^\n]*)'
+    r'|(#[a-zA-Z_]+[^\n]*)'
+    r'|("([^"\\]|\\.)*"|'
+    r"'([^'\\]|\\.)*')"
+    r'|\b(0x[0-9a-fA-F]+|\d+(\.\d+)?)\b'
+    r'|([a-zA-Z_][a-zA-Z0-9_]*)'
+    r'|([{}()\[\],;.+\-*/%=!<>|&~^?:]+)',
+    multiLine: true,
+  );
+
+  static final RegExp _numeroRegex = RegExp(
+    r'^(0x[0-9a-fA-F]+|\d+(\.\d+)?)$',
+  );
+
   static final Set<String> _palabrasReservadas = {
     'auto',
     'break',
@@ -67,7 +79,6 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'while',
   };
 
-  // Tipos de datos en C/C++, FreeRTOS y embebidos ESP32 / ESP-IDF
   static final Set<String> _tiposDatos = {
     'void',
     'bool',
@@ -107,13 +118,34 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'UBaseType_t',
   };
 
-  // Funciones, macros y constantes de Arduino, FreeRTOS y Espressif ESP-IDF
   static final Set<String> _builtinsArduinoEsp32 = {
-    'setup',
-    'loop',
     'app_main',
     'printf',
     'snprintf',
+    'ESP_LOGI',
+    'ESP_LOGW',
+    'ESP_LOGE',
+    'ESP_LOGD',
+    'ESP_LOGV',
+    'ESP_OK',
+    'ESP_FAIL',
+    'ESP_ERROR_CHECK',
+    'gpio_reset_pin',
+    'gpio_set_direction',
+    'gpio_set_level',
+    'gpio_get_level',
+    'GPIO_MODE_OUTPUT',
+    'GPIO_MODE_INPUT',
+    'GPIO_NUM_2',
+    'GPIO_NUM_4',
+    'pdMS_TO_TICKS',
+    'pdTRUE',
+    'pdFALSE',
+    'portMAX_DELAY',
+    'nvs_flash_init',
+    'esp_chip_info',
+    'setup',
+    'loop',
     'pinMode',
     'digitalWrite',
     'digitalRead',
@@ -156,30 +188,12 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'RISING',
     'esp_restart',
     'esp_deep_sleep_start',
-    'esp_chip_info',
-    'nvs_flash_init',
-    'gpio_set_direction',
-    'gpio_set_level',
-    'gpio_get_level',
-    'gpio_reset_pin',
     'vTaskDelay',
     'vTaskDelete',
     'xTaskCreate',
-    'pdMS_TO_TICKS',
-    'pdTRUE',
-    'pdFALSE',
-    'portMAX_DELAY',
-    'ESP_LOGI',
-    'ESP_LOGW',
-    'ESP_LOGE',
-    'ESP_LOGD',
-    'ESP_LOGV',
-    'ESP_ERROR_CHECK',
-    'ESP_OK',
-    'ESP_FAIL',
   };
 
-  // Paleta Oscuro (Circuito / VSCode)
+  // Constantes legadas para compatibilidad hacia atras
   static const Color colorPalabraClave = Color(0xFFC586C0);
   static const Color colorTipoDato = Color(0xFF4EC9B0);
   static const Color colorBuiltin = Color(0xFFDCDCAA);
@@ -189,39 +203,6 @@ class CppSyntaxHighlighterController extends TextEditingController {
   static const Color colorDirectiva = Color(0xFF9CDCFE);
   static const Color colorOperador = Color(0xFFD4D4D4);
   static const Color colorTextoPorDefecto = Color(0xFFD4D4D4);
-
-  // Paleta Claro (Contraste WCAG 2.2 AA sobre blanco)
-  static const Color _claroPalabraClave = Color(0xFF7A1FA2);
-  static const Color _claroTipoDato = Color(0xFF00695C);
-  static const Color _claroBuiltin = Color(0xFF795E26);
-  static const Color _claroString = Color(0xFFA31515);
-  static const Color _claroNumero = Color(0xFF098658);
-  static const Color _claroComentario = Color(0xFF007000);
-  static const Color _claroDirectiva = Color(0xFF0B6FA4);
-
-  // Paleta Alto Contraste (Contraste >= 7:1 sobre #000000)
-  static const Color _hcPalabraClave = Color(0xFFFF80FF);
-  static const Color _hcTipoDato = Color(0xFF56F06A);
-  static const Color _hcBuiltin = Color(0xFFFFE066);
-  static const Color _hcString = Color(0xFFFFA07A);
-  static const Color _hcNumero = Color(0xFF80FFB0);
-  static const Color _hcComentario = Color(0xFF98FB98);
-  static const Color _hcDirectiva = Color(0xFF58D5FF);
-
-  static final RegExp _numeroRegex = RegExp(
-    r'^(0x[0-9a-fA-F]+|\d+(\.\d+)?)$',
-  );
-
-  static final RegExp _tokenRegex = RegExp(
-    r'(/\*[\s\S]*?\*/|//[^\n]*)'
-    r'|(#[a-zA-Z_]+[^\n]*)'
-    r'|("([^"\\]|\\.)*"|'
-    r"'([^'\\]|\\.)*')"
-    r'|\b(0x[0-9a-fA-F]+|\d+(\.\d+)?)\b'
-    r'|([a-zA-Z_][a-zA-Z0-9_]*)'
-    r'|([{}()\[\],;.+\-*/%=!<>|&~^?:]+)',
-    multiLine: true,
-  );
 
   @override
   TextSpan buildTextSpan({
@@ -234,46 +215,27 @@ class CppSyntaxHighlighterController extends TextEditingController {
       return TextSpan(style: style, text: '');
     }
 
-    final TokensIde tokens = TokensIde.of(context);
-    final bool esAltoContraste = tokens.grosorAnilloFoco >= 3.0;
-    final int variante = esAltoContraste ? 2 : (tokens.esOscuro ? 1 : 0);
+    final tokens = TokensIde.of(context);
+    final int firmaTema = Object.hash(
+      tokens.sintaxisTexto,
+      tokens.sintaxisPalabraClave,
+      tokens.sintaxisComentario,
+      tokens.grosorAnilloFoco,
+    );
     final double? fontSize = style?.fontSize;
 
     if (_spanCacheado != null &&
         _ultimoCodigoCache == codigo &&
-        _ultimaVarianteCache == variante &&
+        _ultimaFirmaTemaCache == firmaTema &&
         _ultimoFontSizeCache == fontSize) {
       return _spanCacheado!;
     }
 
-    final Color cClave = esAltoContraste
-        ? _hcPalabraClave
-        : (tokens.esOscuro ? colorPalabraClave : _claroPalabraClave);
-    final Color cTipo = esAltoContraste
-        ? _hcTipoDato
-        : (tokens.esOscuro ? colorTipoDato : _claroTipoDato);
-    final Color cBuiltin = esAltoContraste
-        ? _hcBuiltin
-        : (tokens.esOscuro ? colorBuiltin : _claroBuiltin);
-    final Color cString = esAltoContraste
-        ? _hcString
-        : (tokens.esOscuro ? colorString : _claroString);
-    final Color cNumero = esAltoContraste
-        ? _hcNumero
-        : (tokens.esOscuro ? colorNumero : _claroNumero);
-    final Color cComentario = esAltoContraste
-        ? _hcComentario
-        : (tokens.esOscuro ? colorComentario : _claroComentario);
-    final Color cDirectiva = esAltoContraste
-        ? _hcDirectiva
-        : (tokens.esOscuro ? colorDirectiva : _claroDirectiva);
-    final Color cBase = esAltoContraste
-        ? Colors.white
-        : (tokens.esOscuro ? colorTextoPorDefecto : tokens.textoPrimario);
-
     final TextStyle baseStyle = (style ?? const TextStyle()).copyWith(
-      fontFamily: 'monospace',
-      color: cBase,
+      fontFamily: 'JetBrains Mono',
+      fontFamilyFallback: const ['Consolas', 'Courier New', 'monospace'],
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: tokens.sintaxisTexto,
     );
 
     final List<TextSpan> spans = [];
@@ -296,7 +258,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
           TextSpan(
             text: matchText,
             style: baseStyle.copyWith(
-              color: cComentario,
+              color: tokens.sintaxisComentario,
               fontStyle: FontStyle.italic,
             ),
           ),
@@ -306,7 +268,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
           TextSpan(
             text: matchText,
             style: baseStyle.copyWith(
-              color: cDirectiva,
+              color: tokens.sintaxisDirectiva,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -315,14 +277,14 @@ class CppSyntaxHighlighterController extends TextEditingController {
         spans.add(
           TextSpan(
             text: matchText,
-            style: baseStyle.copyWith(color: cString),
+            style: baseStyle.copyWith(color: tokens.sintaxisCadena),
           ),
         );
       } else if (_numeroRegex.hasMatch(matchText)) {
         spans.add(
           TextSpan(
             text: matchText,
-            style: baseStyle.copyWith(color: cNumero),
+            style: baseStyle.copyWith(color: tokens.sintaxisNumero),
           ),
         );
       } else if (_palabrasReservadas.contains(matchText)) {
@@ -330,7 +292,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
           TextSpan(
             text: matchText,
             style: baseStyle.copyWith(
-              color: cClave,
+              color: tokens.sintaxisPalabraClave,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -340,7 +302,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
           TextSpan(
             text: matchText,
             style: baseStyle.copyWith(
-              color: cTipo,
+              color: tokens.sintaxisTipo,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -349,7 +311,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
         spans.add(
           TextSpan(
             text: matchText,
-            style: baseStyle.copyWith(color: cBuiltin),
+            style: baseStyle.copyWith(color: tokens.sintaxisBuiltin),
           ),
         );
       } else {
@@ -375,7 +337,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
 
     final result = TextSpan(style: baseStyle, children: spans);
     _ultimoCodigoCache = codigo;
-    _ultimaVarianteCache = variante;
+    _ultimaFirmaTemaCache = firmaTema;
     _ultimoFontSizeCache = fontSize;
     _spanCacheado = result;
     return result;

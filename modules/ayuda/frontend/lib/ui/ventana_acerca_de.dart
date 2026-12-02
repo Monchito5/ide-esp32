@@ -1,5 +1,6 @@
 // Archivo: modules/ayuda/frontend/lib/ui/ventana_acerca_de.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 import '../contenido/contenido_ayuda.dart';
 import 'componentes.dart';
@@ -22,11 +23,15 @@ class DialogoAcercaDe extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      backgroundColor: Colors.white,
-      surfaceTintColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      backgroundColor: tokens.superficie,
+      surfaceTintColor: tokens.superficie,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: tokens.bordeControl),
+      ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
@@ -45,13 +50,13 @@ class DialogoAcercaDe extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    const Row(
+                    Row(
                       children: <Widget>[
                         Expanded(
                           child: Text(
                             ContenidoAyuda.producto,
                             style: TextStyle(
-                              color: PaletaAyuda.texto,
+                              color: tokens.textoPrimario,
                               fontSize: 23,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -0.3,
@@ -60,22 +65,22 @@ class DialogoAcercaDe extends StatelessWidget {
                         ),
                         Etiqueta(
                           texto: 'v${ContenidoAyuda.version}',
-                          colorFondo: Color(0xFFE8F0F8),
-                          colorTexto: PaletaAyuda.azul,
+                          colorFondo: tokens.primario.withOpacity(0.18),
+                          colorTexto: tokens.primario,
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       ContenidoAyuda.descripcion,
                       style: TextStyle(
-                        color: PaletaAyuda.textoSutil,
+                        color: tokens.textoSecundario,
                         fontSize: 13.5,
                         height: 1.5,
                       ),
                     ),
                     const SizedBox(height: 18),
-                    const Divider(height: 1, color: PaletaAyuda.borde),
+                    Divider(height: 1, color: tokens.bordeControl),
                     const SizedBox(height: 16),
                     const _FilaInfo(
                       icono: Icons.tag,
@@ -98,16 +103,16 @@ class DialogoAcercaDe extends StatelessWidget {
                     const _FilaInfo(
                       icono: Icons.memory,
                       etiqueta: 'Plataforma',
-                      valor: 'ESP32 · ESP32-S31',
+                      valor: 'ESP32 · ESP32-S3',
                     ),
                     const SizedBox(height: 20),
-                    const Text(
+                    Text(
                       'Este proyecto se distribuye con fines académicos. '
                       'El código, la documentación y los recursos gráficos '
                       'pueden reutilizarse bajo los términos de la licencia '
                       'MIT.',
                       style: TextStyle(
-                        color: PaletaAyuda.textoSutil,
+                        color: tokens.textoSecundario,
                         fontSize: 12,
                         height: 1.45,
                       ),
@@ -163,16 +168,17 @@ class _FilaInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Row(
       children: <Widget>[
-        Icon(icono, size: 17, color: PaletaAyuda.textoSutil),
+        Icon(icono, size: 17, color: tokens.textoSecundario),
         const SizedBox(width: 10),
         SizedBox(
           width: 92,
           child: Text(
             etiqueta,
-            style: const TextStyle(
-              color: PaletaAyuda.textoSutil,
+            style: TextStyle(
+              color: tokens.textoSecundario,
               fontSize: 12.5,
             ),
           ),
@@ -180,8 +186,8 @@ class _FilaInfo extends StatelessWidget {
         Expanded(
           child: Text(
             valor,
-            style: const TextStyle(
-              color: PaletaAyuda.texto,
+            style: TextStyle(
+              color: tokens.textoPrimario,
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
             ),

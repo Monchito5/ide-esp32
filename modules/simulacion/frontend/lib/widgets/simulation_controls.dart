@@ -1,5 +1,6 @@
 // Archivo: modules/simulacion/frontend/lib/widgets/simulation_controls.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 import '../api_simulacion.dart';
 
@@ -30,6 +31,7 @@ class _SimulationControlsState extends State<SimulationControls> {
 
   Future<void> _cargarEstado() async {
     final r = await widget.api.obtenerSesion(widget.sesionId);
+    if (!mounted) return;
     if (r.ok) {
       setState(() => _estado = r.data ?? {});
     }
@@ -43,11 +45,13 @@ class _SimulationControlsState extends State<SimulationControls> {
     final r = await future;
     if (!mounted) return;
     setState(() => _cargando = false);
+    final tokens = TokensIde.of(context);
     if (!r.ok) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Error: ${r.error}'),
-          backgroundColor: Colors.red,
+          content: Text('Error: ${r.error}',
+              style: TextStyle(color: tokens.sobrePrimario)),
+          backgroundColor: tokens.error,
         ),
       );
     } else {
@@ -57,8 +61,10 @@ class _SimulationControlsState extends State<SimulationControls> {
 
   @override
   Widget build(BuildContext context) {
-    final estado = _estado['estado'] ?? 'desconocido';
+    final tokens = TokensIde.of(context);
+    final estado = (_estado['estado'] ?? 'desconocido').toString();
     final estaActiva = estado == 'iniciada';
+    final colorEstado = estaActiva ? tokens.exito : tokens.textoSecundario;
 
     return Card(
       child: Padding(
@@ -66,33 +72,37 @@ class _SimulationControlsState extends State<SimulationControls> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Controles de Simulacion',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: tokens.textoPrimario,
+              ),
             ),
             if (_cargando) const LinearProgressIndicator(),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Text('Estado: '),
+                Text('Estado:',
+                    style: TextStyle(color: tokens.textoSecundario)),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: estaActiva
-                        ? Colors.green.withOpacity(0.2)
-                        : Colors.grey.withOpacity(0.2),
+                    color: colorEstado.withOpacity(0.18),
                     borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
-                      color: estaActiva ? Colors.green : Colors.grey,
-                    ),
+                    border: Border.all(color: colorEstado),
                   ),
                   child: Text(
                     estado.toUpperCase(),
                     style: TextStyle(
-                      color: estaActiva ? Colors.green : Colors.grey,
+                      color: colorEstado,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -100,58 +110,45 @@ class _SimulationControlsState extends State<SimulationControls> {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text('Iniciar'),
-                    onPressed: estaActiva
-                        ? null
-                        : () => _ejecutarAccion(
-                              'iniciar',
-                              widget.api.iniciarSesion(widget.sesionId),
-                            ),
-                  ),
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Iniciar'),
+                  onPressed: estaActiva
+                      ? null
+                      : () => _ejecutarAccion(
+                            'iniciar',
+                            widget.api.iniciarSesion(widget.sesionId),
+                          ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.stop),
-                    label: const Text('Detener'),
-                    onPressed: !estaActiva
-                        ? null
-                        : () => _ejecutarAccion(
-                              'detener',
-                              widget.api.detenerSesion(widget.sesionId),
-                            ),
-                  ),
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.stop),
+                  label: const Text('Detener'),
+                  onPressed: !estaActiva
+                      ? null
+                      : () => _ejecutarAccion(
+                            'detener',
+                            widget.api.detenerSesion(widget.sesionId),
+                          ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.restart_alt),
-                    label: const Text('Reiniciar'),
-                    onPressed: !estaActiva
-                        ? null
-                        : () => _ejecutarAccion(
-                              'reiniciar',
-                              widget.api.reiniciarSesion(widget.sesionId),
-                            ),
-                  ),
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.restart_alt),
+                  label: const Text('Reiniciar'),
+                  onPressed: !estaActiva
+                      ? null
+                      : () => _ejecutarAccion(
+                            'reiniciar',
+                            widget.api.reiniciarSesion(widget.sesionId),
+                          ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.file_upload),
-                    label: const Text('Flashear'),
-                    onPressed:
-                        !estaActiva ? null : () => _mostrarDialogoFlashear(),
-                  ),
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.file_upload),
+                  label: const Text('Flashear'),
+                  onPressed:
+                      !estaActiva ? null : () => _mostrarDialogoFlashear(),
                 ),
               ],
             ),
@@ -160,7 +157,7 @@ class _SimulationControlsState extends State<SimulationControls> {
               _estado['firmware_cargado'] != null
                   ? 'Firmware: ${_estado['firmware_cargado']}'
                   : 'Sin firmware cargado',
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
+              style: TextStyle(fontSize: 12, color: tokens.textoSecundario),
             ),
           ],
         ),
@@ -171,9 +168,10 @@ class _SimulationControlsState extends State<SimulationControls> {
   Future<void> _mostrarDialogoFlashear() async {
     String archivo = '';
     String direccion = '0x10000';
-
     final messenger = ScaffoldMessenger.of(context);
-    showDialog(
+    final tokens = TokensIde.of(context);
+
+    await showDialog<void>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Flashear Firmware'),
@@ -208,8 +206,9 @@ class _SimulationControlsState extends State<SimulationControls> {
               if (!r.ok) {
                 messenger.showSnackBar(
                   SnackBar(
-                    content: Text('Error: ${r.error}'),
-                    backgroundColor: Colors.red,
+                    content: Text('Error: ${r.error}',
+                        style: TextStyle(color: tokens.sobrePrimario)),
+                    backgroundColor: tokens.error,
                   ),
                 );
               } else {

@@ -24,6 +24,7 @@ jobs:
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
+      - run: flutter test
 
   herramientas-frontend:
     runs-on: ubuntu-latest
@@ -123,6 +124,22 @@ jobs:
     defaults:
       run:
         working-directory: modules/simulacion/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+
+  compilador-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/compilador/frontend
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2

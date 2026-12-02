@@ -9,7 +9,8 @@ import 'ui/vistas/vista_editor.dart';
 /// Implementacion del contrato ModuloIde para el modulo Editor (Equipo Rojo).
 class ModuloEditor implements ModuloIde {
   ModuloEditor({EditorState? estado, ApiEditor? api})
-      : _estado = estado ?? EditorState(),
+      : _estado =
+            estado ?? EditorState(espacioTrabajo: estadoEspacioTrabajoGlobal),
         _api = api ?? ApiEditor();
 
   final EditorState _estado;

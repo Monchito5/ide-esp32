@@ -1,5 +1,6 @@
 // Archivo: modules/simulacion/frontend/lib/widgets/virtual_components.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 import '../api_simulacion.dart';
 
@@ -33,10 +34,15 @@ class _VirtualComponentsState extends State<VirtualComponents> {
   Future<void> _cargarComponentes() async {
     setState(() => _cargando = true);
     final r = await widget.api.obtenerReporte(widget.sesionId);
-    if (r.ok) {
-      setState(() => _componentes = r.data?['componentes'] ?? []);
-    }
-    setState(() => _cargando = false);
+    if (!mounted) return;
+    setState(() {
+      if (r.ok) {
+        _componentes =
+            (r.data?['componentes'] as List?)?.cast<Map<String, dynamic>>() ??
+                [];
+      }
+      _cargando = false;
+    });
   }
 
   Future<void> _agregarComponente() async {
@@ -49,10 +55,12 @@ class _VirtualComponentsState extends State<VirtualComponents> {
     if (r.ok) {
       _cargarComponentes();
     } else {
+      final tokens = TokensIde.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Error: ${r.error}'),
-          backgroundColor: Colors.red,
+          content: Text('Error: ${r.error}',
+              style: TextStyle(color: tokens.sobrePrimario)),
+          backgroundColor: tokens.error,
         ),
       );
     }
@@ -60,22 +68,32 @@ class _VirtualComponentsState extends State<VirtualComponents> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Componentes Virtuales',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: tokens.textoPrimario,
+              ),
             ),
             if (_cargando) const LinearProgressIndicator(),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 DropdownButton<String>(
                   value: _tipoSeleccionado,
+                  dropdownColor: tokens.superficieElevada,
+                  style: TextStyle(color: tokens.textoPrimario, fontSize: 12),
                   items: const [
                     DropdownMenuItem(value: 'led', child: Text('LED')),
                     DropdownMenuItem(value: 'button', child: Text('Pulsador')),
@@ -85,9 +103,10 @@ class _VirtualComponentsState extends State<VirtualComponents> {
                   onChanged: (v) =>
                       setState(() => _tipoSeleccionado = v ?? 'led'),
                 ),
-                const SizedBox(width: 8),
                 DropdownButton<String>(
                   value: _puertoSeleccionado,
+                  dropdownColor: tokens.superficieElevada,
+                  style: TextStyle(color: tokens.textoPrimario, fontSize: 12),
                   items: const [
                     DropdownMenuItem(value: 'GPIO2', child: Text('GPIO2')),
                     DropdownMenuItem(value: 'GPIO4', child: Text('GPIO4')),
@@ -101,7 +120,6 @@ class _VirtualComponentsState extends State<VirtualComponents> {
                   onChanged: (v) =>
                       setState(() => _puertoSeleccionado = v ?? 'GPIO2'),
                 ),
-                const SizedBox(width: 8),
                 ElevatedButton.icon(
                   icon: const Icon(Icons.add),
                   label: const Text('Agregar'),
@@ -111,15 +129,16 @@ class _VirtualComponentsState extends State<VirtualComponents> {
             ),
             const SizedBox(height: 8),
             if (_componentes.isEmpty)
-              const Text(
+              Text(
                 'No hay componentes virtuales',
-                style: TextStyle(color: Colors.grey, fontSize: 12),
+                style: TextStyle(color: tokens.textoSecundario, fontSize: 12),
               )
             else
               ..._componentes.map(
                 (c) => ListTile(
-                  leading: Icon(_iconoParaTipo(c['tipo']), color: Colors.blue),
-                  title: Text(c['tipo']),
+                  leading: Icon(_iconoParaTipo(c['tipo']?.toString() ?? ''),
+                      color: tokens.primario),
+                  title: Text(c['tipo']?.toString() ?? ''),
                   subtitle: Text(
                     'Puerto: ${c['puerto']} • Estado: ${c['estado']}',
                   ),

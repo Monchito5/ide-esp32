@@ -6,7 +6,7 @@ import 'package:ide_core/ide_core.dart';
 
 void main() {
   testWidgets(
-      'Sprint 6 (S6-08): construirModulos registra los 7 modulos frontend y renderiza sus vistas',
+      'Sprint 6 (S6-08): construirModulos registra los 8 modulos frontend y renderiza sus vistas',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1.0;
@@ -25,20 +25,29 @@ void main() {
         'menu-log',
         'ayuda',
         'simulacion',
+        'compilador',
       }),
     );
 
-    // Renderizar vistas individuales de Sketch y Menu-Log sin crash
-    for (final idObjetivo in <String>['sketch', 'menu-log']) {
+    // Renderizar vistas individuales en todos los temas sin crash
+    for (final idObjetivo in <String>[
+      'archivo',
+      'editor',
+      'sketch',
+      'menu-log',
+      'compilador',
+    ]) {
       final modulo = modulos.firstWhere((m) => m.id == idObjetivo);
       await tester.pumpWidget(
         MaterialApp(
+          theme: TemaIde.desdeModo(ModoTemaIde.claro),
           home: Scaffold(
             body: Builder(builder: (ctx) => modulo.construirVista(ctx)),
           ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
     }
 
     // Desmontar cualquier Timer periodico (ej. PanelMenuLog) antes de cerrar
@@ -58,8 +67,29 @@ void main() {
     await tester.pumpWidget(IdeApp(registro: registro));
     await tester.pump(const Duration(milliseconds: 150));
 
-    // 1. Destino Sketch (por defecto)
+    // 1. Destino Sketch / Editor integrado (por defecto)
     expect(find.textContaining('app_main'), findsOneWidget);
+
+    // 1.1 Navegar a Archivo
+    await tester.tap(find.byIcon(Icons.folder_open).first);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('Gestor de Archivos y Proyectos'), findsOneWidget);
+
+    // 1.2 Navegar a Compilador ESP-IDF integrado
+    await tester.tap(find.byIcon(Icons.precision_manufacturing).first);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(
+      find.text('Compilador ESP-IDF & Flasheo Integrado'),
+      findsOneWidget,
+    );
+
+    // 1.3 Navegar a Proyectos (Sketch)
+    await tester.tap(find.byIcon(Icons.build_circle_outlined).first);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(
+      find.textContaining('Compilar código activo'),
+      findsOneWidget,
+    );
 
     // 2. Cambiar modo Físico <-> Simulación (abre el Simulador de Circuitos)
     await tester.tap(find.text('Modo Físico'));
@@ -90,9 +120,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Plotter Serie Multicanal'), findsOneWidget);
 
-    // 5. Volver a Sketch
+    // 5. Volver a Sketch / Editor
     await tester.tap(find.byIcon(Icons.code).first);
     await tester.pumpAndSettle();
     expect(find.textContaining('app_main'), findsOneWidget);
+
+    // Desmontar arbol limpiamente
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 }

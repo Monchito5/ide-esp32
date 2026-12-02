@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://esp32ide.com/schemas/compile-request.json",
+  "title": "CompileRequest",
+  "description": "POST /api/v1/compilador/compile — compila un proyecto con ESP-IDF (idf.py build)",
+  "type": "object",
+  "properties": {
+    "projectName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "default": "esp32_sketch",
+      "description": "Nombre del proyecto; se guarda en datos/compilador_workspace/<projectName>/"
+    },
+    "target": {
+      "type": "string",
+      "enum": ["esp32", "esp32s2", "esp32s3", "esp32c3", "esp32c6", "esp32h2"],
+      "default": "esp32",
+      "description": "Chip objetivo de ESP-IDF (equivale a idf.py set-target)"
+    },
+    "files": {
+      "type": "array",
+      "description": "Archivos del componente main. Debe haber al menos un .c o .cpp con void app_main(void).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+\\.(c|cpp|h|hpp)$",
+            "example": "main.c"
+          },
+          "content": {
+            "type": "string",
+            "example": "#include <stdio.h>\nvoid app_main(void){ printf(\"Hola\\n\"); }"
+          }
+        },
+        "required": ["name", "content"]
+      },
+      "minItems": 1
+    },
+    "code": {
+      "type": "string",
+      "description": "Atajo de archivo único cuando no se envía 'files'"
+    },
+    "filename": {
+      "type": "string",
+      "default": "main.c",
+      "description": "Nombre del archivo cuando se usa el atajo 'code'"
+    }
+  }
+}

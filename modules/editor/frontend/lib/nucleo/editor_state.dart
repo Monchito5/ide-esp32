@@ -1,33 +1,23 @@
 // Archivo: modules/editor/frontend/lib/nucleo/editor_state.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
+
 import '../servicios/api_editor.dart';
 import 'edit_manager.dart';
 import 'search_manager.dart';
 import 'syntax_highlighter.dart';
 
-/// Estado global del editor de codigo (Editor View Settings y Core).
-///
-/// Responsabilidad compartida: Dev A (Editor Core), Dev C (View Settings).
+/// Estado global del editor sincronizado con [EstadoEspacioTrabajoIde].
 class EditorState extends ChangeNotifier {
-  EditorState({String? codigoInicial}) {
-    controller = CppSyntaxHighlighterController(
-      text: codigoInicial ??
-          '// IDE ESP32 - Sketch\n'
-              '#include <Arduino.h>\n\n'
-              'const int LED_PIN = 2;\n\n'
-              'void setup() {\n'
-              '  Serial.begin(115200);\n'
-              '  pinMode(LED_PIN, OUTPUT);\n'
-              '  Serial.println("ESP32-S3 Iniciado correctamente.");\n'
-              '}\n\n'
-              'void loop() {\n'
-              '  digitalWrite(LED_PIN, HIGH);\n'
-              '  delay(500);\n'
-              '  digitalWrite(LED_PIN, LOW);\n'
-              '  delay(500);\n'
-              '}\n',
-    );
+  EditorState({
+    String? codigoInicial,
+    this.espacioTrabajo,
+  }) {
+    final String inicial = codigoInicial ??
+        espacioTrabajo?.codigoActual ??
+        EstadoEspacioTrabajoIde.plantillaEspIdfPredeterminada;
 
+    controller = CppSyntaxHighlighterController(text: inicial);
     editManager = EditManager(controller: controller);
     searchManager = SearchManager(
       controller: controller,
@@ -38,11 +28,37 @@ class EditorState extends ChangeNotifier {
     _recalcularMetricas();
     controller.addListener(_alCambiarTexto);
     searchManager.addListener(_alCambiarBusqueda);
+
+    if (espacioTrabajo != null) {
+      _ultimaRevisionSincronizada = espacioTrabajo!.revisionDocumento;
+      espacioTrabajo!.addListener(_alCambiarWorkspace);
+      espacioTrabajo!.accionesEditor = AccionesEditorIde(
+        deshacer: editManager.undo,
+        rehacer: editManager.redo,
+        cortar: editManager.cut,
+        copiar: editManager.copy,
+        pegar: editManager.paste,
+        seleccionarTodo: editManager.selectAll,
+        alternarComentario: editManager.toggleComment,
+        aumentarSangria: editManager.increaseIndent,
+        disminuirSangria: editManager.decreaseIndent,
+        autoFormato: editManager.autoFormatLocal,
+        abrirBuscarReemplazar: () => searchManager.setBarraVisible(true),
+        irALinea: (linea) {
+          editManager.goToLine(linea);
+          notifyListeners();
+        },
+      );
+    }
   }
 
+  final EstadoEspacioTrabajoIde? espacioTrabajo;
   late final CppSyntaxHighlighterController controller;
   late final EditManager editManager;
   late final SearchManager searchManager;
+
+  bool _sincronizando = false;
+  int _ultimaRevisionSincronizada = -1;
 
   // REQ-018 y REQ-019: Ajuste visual de tamano de fuente
   double _tamanioFuente = 14.0;
@@ -61,13 +77,46 @@ class EditorState extends ChangeNotifier {
   int get totalLineas => _totalLineas;
   int get totalCaracteres => controller.text.length;
 
+  Map<int, DiagnosticoCompilacionIde> get diagnosticosPorLinea {
+    final lista = espacioTrabajo?.diagnosticos ?? const [];
+    final mapa = <int, DiagnosticoCompilacionIde>{};
+    for (final d in lista) {
+      mapa.putIfAbsent(d.linea, () => d);
+    }
+    return mapa;
+  }
+
   /// Notifica un cambio originado por escritura manual en el TextField.
   void notificarEscrituraUsuario(String nuevoTexto) {
     editManager.registrarEscrituraUsuario(nuevoTexto);
   }
 
+  void _alCambiarWorkspace() {
+    final ws = espacioTrabajo;
+    if (ws == null || _sincronizando) return;
+    if (ws.revisionDocumento != _ultimaRevisionSincronizada &&
+        ws.codigoActual != controller.text) {
+      _ultimaRevisionSincronizada = ws.revisionDocumento;
+      _sincronizando = true;
+      editManager.registrarCambio();
+      controller.value = TextEditingValue(
+        text: ws.codigoActual,
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+      editManager.sincronizarEstadoActual();
+      _sincronizando = false;
+      _recalcularMetricas();
+    }
+    notifyListeners();
+  }
+
   void _alCambiarTexto() {
     _recalcularMetricas();
+    if (!_sincronizando && espacioTrabajo != null) {
+      _sincronizando = true;
+      espacioTrabajo!.actualizarCodigo(controller.text, desdeEditor: true);
+      _sincronizando = false;
+    }
     notifyListeners();
   }
 
@@ -161,6 +210,7 @@ class EditorState extends ChangeNotifier {
 
   @override
   void dispose() {
+    espacioTrabajo?.removeListener(_alCambiarWorkspace);
     controller.removeListener(_alCambiarTexto);
     searchManager.removeListener(_alCambiarBusqueda);
     controller.dispose();

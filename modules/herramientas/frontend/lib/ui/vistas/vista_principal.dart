@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 import '../../servicios/api_herramientas.dart';
 import '../../servicios/api_ide.dart';
@@ -49,15 +50,20 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
 
   void _mostrarMensaje(String mensaje, {bool esError = false}) {
     if (!mounted) return;
+    final tokens = TokensIde.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(mensaje),
-        backgroundColor: esError ? Colors.red : Colors.teal.shade700,
+        content: Text(
+          mensaje,
+          style: TextStyle(color: tokens.sobrePrimario),
+        ),
+        backgroundColor: esError ? tokens.error : tokens.exito,
       ),
     );
   }
 
   Widget _contenidoPrincipal() {
+    final tokens = TokensIde.of(context);
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -70,7 +76,7 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
                 children: [
                   Icon(
                     _moduloActivo ? Icons.check_circle : Icons.error,
-                    color: _moduloActivo ? Colors.green : Colors.red,
+                    color: _moduloActivo ? tokens.exito : tokens.error,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -172,7 +178,7 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
                       return ListTile(
                         leading: Icon(
                           esEsp ? Icons.developer_board : Icons.usb,
-                          color: esEsp ? Colors.green : null,
+                          color: esEsp ? tokens.exito : tokens.textoSecundario,
                         ),
                         title: Text(p['dispositivo']?.toString() ?? ''),
                         subtitle: Text(

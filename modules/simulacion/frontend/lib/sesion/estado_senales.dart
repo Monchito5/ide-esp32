@@ -188,6 +188,16 @@ class EstadoSenales {
     _ciclosTrabajo.clear();
   }
 
+  /// Libera notificadores huerfanos cuando se eliminan partes o cambia la plantilla.
+  void sincronizarClaves(Set<String> clavesActivas) {
+    final huerfanas =
+        _niveles.keys.where((k) => !clavesActivas.contains(k)).toList();
+    for (final clave in huerfanas) {
+      _niveles.remove(clave)?.dispose();
+      _ciclosTrabajo.remove(clave);
+    }
+  }
+
   void dispose() {
     for (final notifier in _niveles.values) {
       notifier.dispose();

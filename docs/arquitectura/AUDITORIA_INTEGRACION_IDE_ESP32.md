@@ -1,0 +1,94 @@
+# Auditoria de Integracion, Accesibilidad y Riesgos — IDE ESP32 (develop)
+
+Este documento consolida la evidencia tecnica para auditar la integracion completa de modulos en el monorepo `ide-esp32`, el endurecimiento de los items de riesgo 4 y 5, las correcciones de accesibilidad y memoria en Flutter, y la traduccion nativa de `Esp32-EditorCompilador` dentro de `modules/compilador/`.
+
+## 1. Matriz de Arquitectura e Integracion de Modulos
+
+| Modulo | Backend (`MODULOS_REGISTRADOS`) | Frontend (`construirModulos()`) | Contrato / Esquema SQL |
+|---|---|---|---|
+| `herramientas` | `herramientas_backend.modulo` | `ModuloHerramientas` | `sql/02_schema_herramientas.sql`, `09_schema_sprint4_flash.sql`, `10_schema_sprint5_monitor.sql` |
+| `archivo` | `archivo_backend.modulo` | `ModuloArchivo` | `sql/07_schema_archivo.sql` |
+| `simulacion` | `simulacion_backend.modulo` | `ModuloSimulacion` | `sql/06_schema_simulacion.sql` |
+| `sketch` | `sketch_backend.modulo` | `ModuloSketch` | `modules/sketch/backend` |
+| `editor` | `editor_backend.modulo` | `ModuloEditor` | `sql/02_schema_editor.sql` |
+| `menu-log` | `menu_log_backend.modulo` | `ModuloMenuLog` | `sql/08_schema_menu_log.sql` |
+| `ayuda` | `N/A (solo UI)` | `ModuloAyuda` | Contenido estatico HTTPS/MIT |
+| `compilador` | `compilador_backend.modulo` | `ModuloCompilador` | `shared/contratos/compilador/*.json`, `sql/11_schema_compilador.sql` |
+
+La sincronizacion entre vistas del IDE se centraliza en `EstadoEspacioTrabajoIde` (`core/frontend/lib/nucleo/estado_espacio_trabajo.dart`), permitiendo abrir documentos desde **Archivo**, **Sketch** y **Compilador** en **ModuloEditor**, ejecutar acciones del menu superior (`Archivo`, `Editar`, `Ver`, `Sketch`, `Herramientas`, `Ayuda`), y navegar desde diagnósticos GCC/ld hacia la linea exacta en el editor.
+
+## 2. Portabilidad y Cumplimiento PEP 420
+
+- **Cero archivos `__init__.py`**: Validado en los directorios de codigo fuente del monorepo (`core`, `modules`, `apps`, `shared`, `sql`) tras las ediciones finales (`PEP420_MATCHES: []`).
+- **Imports absolutos**: `compilador_backend` importa unicamente mediante nombres de paquete completos (`compilador_backend.*`, `ide_core.*`, `sketch_backend.*`, `menu_log_backend.*`).
+- **Rutas portables sin constantes absolutas**: El workspace del compilador se ubica bajo `DIRECTORIO_DATOS / "compilador_workspace"` en `compilador_backend/utils/idf_workspace.py` (con override `COMPILADOR_WORKSPACE_DIR` para pruebas) y reutiliza `sketch_backend.esp_idf_backend.preparar_entorno_idf()`.
+
+## 3. Resolucion de Items de Riesgo 4 y 5
+
+### Item 4 — Concurrencia, locks y persistencia asincrona SQLite
+
+| Superficie | Riesgo cubierto | Mitigacion implementada |
+|---|---|---|
+| `modules/herramientas/backend/herramientas_backend/controllers/monitor_serie.py` | Bloqueos SQLite, descarte silencioso ante `queue.Full`, cierre abrupto con eventos en cola y fallo en un lote afectando otras BDs | En `_hilo_escritura_sqlite`: aislamiento `try/except` por cada `ruta_bd`, `PRAGMA journal_mode = WAL;`, `PRAGMA synchronous = NORMAL;`, `PRAGMA busy_timeout = 5000;`, contador `_eventos_descartados_sqlite` con logging acotado y `atexit.register(gestor_monitor_global.sincronizar_persistencia, 1.5)` |
+| `modules/compilador/backend/compilador_backend/utils/idf_workspace.py` | Compilaciones o acceso simultaneo al mismo proyecto/puerto USB | `_STATE_LOCK` (`threading.Lock`) protegiendo `proyectos_ocupados` y `puertos_ocupados` con liberacion garantizada en bloques `try/finally` |
+| `modules/compilador/backend/compilador_backend/controllers/flash_controller.py` | Crecimiento ilimitado de estado de jobs HTTP/WS y desconexion abrupta de WebSocket mid-flash | `_JOBS_LOCK` acotando `_MAX_FLASH_JOBS = 20` y `_MAX_JOB_EVENTS = 200`; `manejar_flasheo_websocket` incorpora bandera `desconectado = threading.Event()` y manejo seguro en `send_async`/`emit_threadsafe` |
+
+### Item 5 — Cobertura de Pipelines CI (Python y Dart)
+
+| Workflow | Cobertura configurada |
+|---|---|
+| `.github/workflows/ci-python.yml` | Dispara tambien ante cambios en `shared/contratos/**` y `sql/**`; verifica 0 `__init__.py`, `black --check`, `isort --check-only` y ejecuta `pytest` + `--cov-fail-under=70` sobre los **8** paquetes backend (incluyendo `compilador_backend`) |
+| `.github/workflows/ci-dart.yml` | Ejecuta `flutter pub get`, `dart format --output=none --set-exit-if-changed .`, `flutter analyze` en los **10** paquetes Dart/Flutter y `flutter test` en `core-frontend`, `herramientas-frontend`, `editor-frontend`, `ayuda-frontend`, `simulacion-frontend`, `compilador-frontend` e `ide-app` |
+
+## 4. Accesibilidad (WCAG 2.2 AA), Fugas de Memoria y Overflows
+
+- **Tres temas completos (`Oscuro`, `Claro`, `Alto Contraste`)**:
+  - `core/frontend/lib/ui/temas/tokens_ide.dart`: 8 tokens de sintaxis (`sintaxis*`) y `paletaCanalesPlotter` diferenciados por tema.
+  - `core/frontend/lib/ui/temas/tema_ide.dart`: tematizacion global de `popupMenuTheme`, `snackBarTheme`, `chipTheme`, `tabBarTheme`, botones e iconos.
+  - Eliminacion de colores fijos incompatibles en `layout_principal.dart` (incluyendo `selectedItemBuilder` para el selector de modo), `panel_monitor_serie.dart`, `panel_plotter_serie.dart`, `dialogos_flash_sprint4.dart`, `panel_menu_log.dart` (encapsulado en `Material` para `ListTile`), `ayuda`, `editor`, `archivo`, `sketch`, `herramientas`, `simulacion` y `compilador`.
+- **Memoria y layout**:
+  - `dispose()` en `try/finally` para los `TextEditingController` modales en `dialogos_flash_sprint4.dart`, `simulacion_screen.dart` y `layout_principal.dart`.
+  - Timers periodicos cancelados en `dispose()` con guardas in-flight y `.timeout()`.
+  - `tp.dispose()` y `shouldRepaint` real en `CustomPainter`s (`panel_plotter_serie.dart`, `lienzo_circuito.dart`), `ValueNotifier<double>` + `RepaintBoundary` para el reloj de simulacion, buffers acotados, `EstadoSenales.sincronizarClaves` y contenedores responsivos (`SingleChildScrollView`, `Wrap`, `NavigationRail` scrolleable).
+
+## 5. Trazabilidad de Traduccion (`Esp32-EditorCompilador` -> `modules/compilador`)
+
+| Origen Node.js/TS | Destino Monorepo |
+|---|---|
+| `backend/utils/errorParser.js` | `modules/compilador/backend/compilador_backend/utils/error_parser.py` |
+| `backend/utils/chipInfo.js` | `modules/compilador/backend/compilador_backend/utils/chip_info.py` |
+| `backend/utils/idf.js` | `modules/compilador/backend/compilador_backend/utils/idf_workspace.py` |
+| `backend/controllers/compileController.js` | `modules/compilador/backend/compilador_backend/controllers/compile_controller.py` |
+| `backend/controllers/flashController.js` | `modules/compilador/backend/compilador_backend/controllers/flash_controller.py` |
+| `backend/server.js` | `modules/compilador/backend/compilador_backend/routes.py` + `controllers/components_controller.py` + `modulo.py` |
+| `docs/contracts/*.schema.json` | `shared/contratos/compilador/*.schema.json` |
+| `src/main.ts` + `src/api/compilerClient.ts` | `modules/compilador/frontend/lib/{modulo_compilador.dart,servicios/api_compilador.dart,ui/vistas/vista_compilador.dart}` |
+
+## 6. Evidencia de Verificacion y Comandos Reproducibles
+
+- **Verificacion PEP 420 + Formato + Pytest (tras el ultimo cambio Python)**:
+  - `PEP420_MATCHES: []`
+  - `black --check` e `isort --check-only`: `96` archivos Python conformes (0 cambios pendientes).
+  - `pytest` en los **8** paquetes backend: **100/100 pruebas aprobadas** con **72.25%** de cobertura global (`>= 70%`), incluyendo `test_concurrencia_locks_compilacion_puerto_y_liberacion_en_error` (`idf.py`, `esptool` y `serial.tools.list_ports` mockeados para CI/offline).
+- **Verificacion Flutter/Dart (sobre el codigo fuente Dart final sin cambios posteriores)**:
+  - `dart format --output=none --set-exit-if-changed .` + `flutter analyze`: **0 issues** en los **10** paquetes Dart/Flutter.
+  - `flutter test`: **37/37 pruebas aprobadas** (`core/frontend` 1/1, `herramientas` 1/1, `editor` 11/11, `ayuda` 5/5, `simulacion` 9/9, `compilador` 1/1, `apps/ide` 9/9).
+- **Verificador independiente read-only**: Dictamen **PASS** en **S1–S6**.
+- **Auditoría de PRs remotos**: PR #5 (`feature/modulo-azul-menu-log`) y PR #7 (`archivo-sprint02`) hacia `main` tienen `ahead_of_develop = 0` (listos para cierre manual en GitHub o `gh pr close 5 7`).
+
+```powershell
+# Verificacion rapida reproducible de auditoria
+.\venv\Scripts\python.exe -c "import pathlib; ign = {'.venv', '.git', 'build', 'dist', '.pytest_cache'}; matches = [str(p) for p in pathlib.Path('.').rglob('__init__.py') if not any(i in ign or i.startswith('venv') for i in p.parts)]; print(matches); exit(1 if matches else 0)"
+.\venv\Scripts\black.exe --check core/backend modules/herramientas/backend modules/archivo/backend modules/editor/backend modules/sketch/backend modules/simulacion/backend modules/menu-log/backend modules/compilador/backend
+.\venv\Scripts\isort.exe --check-only core/backend modules/herramientas/backend modules/archivo/backend modules/editor/backend modules/sketch/backend modules/simulacion/backend modules/menu-log/backend modules/compilador/backend
+.\venv\Scripts\pytest.exe core/backend/pruebas modules/herramientas/backend/pruebas modules/archivo/backend/pruebas modules/editor/backend/pruebas modules/sketch/backend/pruebas modules/menu-log/backend/pruebas modules/simulacion/backend/pruebas modules/compilador/backend/pruebas --cov=ide_core --cov=herramientas_backend --cov=archivo_backend --cov=editor_backend --cov=sketch_backend --cov=menu_log_backend --cov=simulacion_backend --cov=compilador_backend --cov-fail-under=70 -q
+```
+
+## 7. Registro de Commits en `develop`
+
+1. `0976ebe` — `fix(herramientas): harden async sqlite queue with WAL, per-db isolation and atexit flush`
+2. `557a086` — `feat(core-ui): add shared workspace state, WCAG 3-theme tokens and fix memory leaks`
+3. `a9853d6` — `feat(ide): wire Archivo, Editor and Sketch modules into LayoutPrincipal workspace`
+4. `e4131e7` — `feat(compilador): translate Esp32-EditorCompilador into native FastAPI and Flutter module`
+5. `c7e124d` — `ci: cover compilador module, schema paths and full test matrix in Python and Dart workflows`
+6. *(Slice 6)* Commit de este documento de auditoria y cierre de registro ODD.

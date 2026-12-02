@@ -12,8 +12,8 @@
 Este reporte documenta el estado real del **Módulo Editor (`modules/editor`)** tras aplicar todas las correcciones internas derivadas de la auditoría técnica (`C2`–`C4`, `A1`–`A10`, `M1`–`M12`).
 
 > [!IMPORTANT]
-> **Alcance deliberado de esta rama (Hallazgo C1):**  
-> Por instrucción explícita del equipo, esta rama **no modifica** `core/frontend/lib/ui/layout/layout_principal.dart` ni `apps/ide/`. Por lo tanto, `ModuloEditor` / `VistaEditor` está implementado y probado como paquete plug-in desacoplado (`editor_ui`), pero **su montaje final dentro del área principal de `LayoutPrincipal` queda pendiente** para la fase de integración con el equipo propietario del shell.
+> **Integración con el shell (`LayoutPrincipal` — Hallazgo C1):**  
+> Al sincronizar esta rama con `origin/develop` (`a9853d6`), `ModuloEditor` y `VistaEditor` quedan integrados en `LayoutPrincipal` mediante `EstadoEspacioTrabajoIde` y `AccionesEditorIde`, preservando tanto los diagnósticos del compilador en el gutter como todas las remediaciones internas de auditoría (`C2`–`C4`, `A1`–`A10`, `M1`–`M12`).
 
 > [!NOTE]
 > **Estado real de ejecución de pruebas en este entorno:**  

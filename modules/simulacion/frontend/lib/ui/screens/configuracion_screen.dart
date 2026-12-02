@@ -1,5 +1,6 @@
 // Archivo: modules/simulacion/frontend/lib/ui/screens/configuracion_screen.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 /// Pantalla de configuracion del modulo Simulacion.
 class ConfiguracionScreen extends StatefulWidget {
@@ -16,17 +17,18 @@ class _ConfiguracionScreenState extends State<ConfiguracionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final tokens = TokensIde.of(context);
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Configuracion de Simulacion',
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
-              color: Color(0xFF1B3A5C),
+              color: tokens.textoPrimario,
             ),
           ),
           const SizedBox(height: 16),

@@ -2,9 +2,10 @@
 //
 // Componentes visuales compartidos por las ventanas del modulo de Ayuda.
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// Paleta del modulo, alineada con el tema base del IDE.
+/// Paleta del modulo con valores base por defecto (compatibilidad).
 class PaletaAyuda {
   PaletaAyuda._();
 
@@ -88,15 +89,14 @@ class EncabezadoModal extends StatelessWidget {
   final VoidCallback? alCerrar;
 
   @override
+  @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 22, 12, 22),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: <Color>[PaletaAyuda.azul, PaletaAyuda.azulOscuro],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+      decoration: BoxDecoration(
+        color: tokens.superficieElevada,
+        border: Border(bottom: BorderSide(color: tokens.bordeControl)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -108,11 +108,11 @@ class EncabezadoModal extends StatelessWidget {
               width: 46,
               height: 46,
               decoration: BoxDecoration(
-                color: Colors.white12,
+                color: tokens.primario.withOpacity(0.16),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white24),
+                border: Border.all(color: tokens.bordeControl),
               ),
-              child: Icon(icono, color: Colors.white, size: 24),
+              child: Icon(icono, color: tokens.primario, size: 24),
             ),
           const SizedBox(width: 16),
           Expanded(
@@ -121,8 +121,8 @@ class EncabezadoModal extends StatelessWidget {
               children: <Widget>[
                 Text(
                   titulo,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: tokens.textoPrimario,
                     fontSize: 19,
                     fontWeight: FontWeight.w700,
                     height: 1.2,
@@ -134,8 +134,8 @@ class EncabezadoModal extends StatelessWidget {
                     subtitulo!,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white70,
+                    style: TextStyle(
+                      color: tokens.textoSecundario,
                       fontSize: 12.5,
                       height: 1.35,
                     ),
@@ -147,7 +147,7 @@ class EncabezadoModal extends StatelessWidget {
           IconButton(
             onPressed: alCerrar ?? () => Navigator.of(context).maybePop(),
             tooltip: 'Cerrar',
-            icon: const Icon(Icons.close, color: Colors.white70, size: 20),
+            icon: Icon(Icons.close, color: tokens.textoSecundario, size: 20),
           ),
         ],
       ),
@@ -172,6 +172,7 @@ class BotonModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     final Widget contenido = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -187,8 +188,8 @@ class BotonModal extends StatelessWidget {
       return FilledButton(
         onPressed: alPresionar,
         style: FilledButton.styleFrom(
-          backgroundColor: PaletaAyuda.verde,
-          foregroundColor: Colors.white,
+          backgroundColor: tokens.primario,
+          foregroundColor: tokens.sobrePrimario,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
@@ -201,8 +202,8 @@ class BotonModal extends StatelessWidget {
     return OutlinedButton(
       onPressed: alPresionar,
       style: OutlinedButton.styleFrom(
-        foregroundColor: PaletaAyuda.azul,
-        side: const BorderSide(color: Color(0xFFCBD5E1)),
+        foregroundColor: tokens.textoPrimario,
+        side: BorderSide(color: tokens.bordeControl),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
@@ -320,18 +321,19 @@ class PieDialogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: const BoxDecoration(
-        color: PaletaAyuda.fondo,
-        border: Border(top: BorderSide(color: PaletaAyuda.borde)),
+      decoration: BoxDecoration(
+        color: tokens.superficieElevada,
+        border: Border(top: BorderSide(color: tokens.bordeControl)),
       ),
       child: Text(
         texto,
         textAlign: TextAlign.center,
-        style: const TextStyle(
-          color: PaletaAyuda.textoSutil,
+        style: TextStyle(
+          color: tokens.textoSecundario,
           fontSize: 11.5,
         ),
       ),

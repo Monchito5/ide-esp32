@@ -1,5 +1,6 @@
 // Archivo: modules/simulacion/frontend/lib/widgets/simulation_terminal.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 /// Terminal de consola para la simulacion.
 /// Muestra la salida UART y permite enviar comandos al dispositivo virtual.
@@ -25,7 +26,7 @@ class _SimulationTerminalState extends State<SimulationTerminal> {
         _lineas.removeLast();
       }
     });
-    if (_autoscroll) {
+    if (_autoscroll && _scrollController.hasClients) {
       _scrollController.jumpTo(0);
     }
   }
@@ -46,20 +47,30 @@ class _SimulationTerminalState extends State<SimulationTerminal> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Consola UART',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: tokens.textoPrimario,
+              ),
             ),
             const SizedBox(height: 8),
             Container(
               height: 200,
-              color: const Color(0xFF1E1E1E),
+              decoration: BoxDecoration(
+                color: tokens.lienzo,
+                border: Border.all(color: tokens.bordeControl),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              padding: const EdgeInsets.all(6),
               child: ListView.builder(
                 controller: _scrollController,
                 reverse: true,
@@ -70,10 +81,8 @@ class _SimulationTerminalState extends State<SimulationTerminal> {
                     padding: const EdgeInsets.symmetric(vertical: 1),
                     child: Text(
                       _lineas[i],
-                      style: TextStyle(
-                        color:
-                            esComando ? Colors.cyan : const Color(0xFF8DC63F),
-                        fontFamily: 'monospace',
+                      style: TemaIde.estiloTabular(
+                        color: esComando ? tokens.primario : tokens.exito,
                         fontSize: 11,
                       ),
                     ),
@@ -98,6 +107,7 @@ class _SimulationTerminalState extends State<SimulationTerminal> {
                 const SizedBox(width: 8),
                 IconButton(
                   icon: const Icon(Icons.send),
+                  tooltip: 'Enviar comando UART',
                   onPressed: _enviarComando,
                 ),
                 const SizedBox(width: 8),
@@ -105,7 +115,10 @@ class _SimulationTerminalState extends State<SimulationTerminal> {
                   value: _autoscroll,
                   onChanged: (v) => setState(() => _autoscroll = v ?? true),
                 ),
-                const Text('Autoscroll', style: TextStyle(fontSize: 11)),
+                Text(
+                  'Autoscroll',
+                  style: TextStyle(fontSize: 11, color: tokens.textoSecundario),
+                ),
               ],
             ),
           ],

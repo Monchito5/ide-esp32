@@ -405,10 +405,12 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: TemaIde.desdeModo(ModoTemaIde.claro),
-            home: VistaEditor(
-              editorState: stateMenu,
-              api: ApiEditor(),
-              cargarConfiguracionInicial: false,
+            home: Scaffold(
+              body: VistaEditor(
+                editorState: stateMenu,
+                api: ApiEditor(),
+                cargarConfiguracionInicial: false,
+              ),
             ),
           ),
         );
@@ -420,10 +422,12 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: TemaIde.desdeModo(ModoTemaIde.altoContraste),
-            home: VistaEditor(
-              editorState: stateAtajo,
-              api: ApiEditor(),
-              cargarConfiguracionInicial: false,
+            home: Scaffold(
+              body: VistaEditor(
+                editorState: stateAtajo,
+                api: ApiEditor(),
+                cargarConfiguracionInicial: false,
+              ),
             ),
           ),
         );
@@ -510,10 +514,12 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: TemaIde.desdeModo(ModoTemaIde.oscuro),
-            home: VistaEditor(
-              editorState: state,
-              api: ApiEditor(),
-              cargarConfiguracionInicial: false,
+            home: Scaffold(
+              body: VistaEditor(
+                editorState: state,
+                api: ApiEditor(),
+                cargarConfiguracionInicial: false,
+              ),
             ),
           ),
         );

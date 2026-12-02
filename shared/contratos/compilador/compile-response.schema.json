@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://esp32ide.com/schemas/compile-response.json",
+  "title": "CompileResponse",
+  "type": "object",
+  "properties": {
+    "success": { "type": "boolean" },
+    "message": { "type": "string", "description": "Resumen corto, ej. 'Compilación fallida: 1 error(es).'" },
+    "result_summary": { "type": "string" },
+    "errors": {
+      "type": "array",
+      "description": "Errores/advertencias de gcc ya parseados (en éxito solo puede haber warnings)",
+      "items": {
+        "$ref": "#/definitions/DiagnosticItem"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "description": "Alias estructurado compatible con LayoutPrincipal y VistaEditor",
+      "items": {
+        "$ref": "#/definitions/DiagnosticItem"
+      }
+    },
+    "log": { "type": "string", "description": "Salida completa de idf.py" },
+    "stdout": { "type": "string" },
+    "stderr": { "type": "string" },
+    "projectPath": { "type": "string" },
+    "binaryPath": { "type": ["string", "null"], "description": "Ruta al .bin de la app (solo en éxito)" },
+    "binaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "filename": { "type": "string" },
+          "relative_path": { "type": "string" },
+          "absolute_path": { "type": "string" },
+          "size_bytes": { "type": "integer" },
+          "flash_offset": { "type": "string" }
+        }
+      }
+    },
+    "target": { "type": "string" }
+  },
+  "definitions": {
+    "DiagnosticItem": {
+      "type": "object",
+      "properties": {
+        "file": { "type": "string", "description": "Nombre del archivo como lo ve el editor, ej. main.c" },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 },
+        "severity": { "type": "string", "enum": ["error", "warning", "info"] },
+        "message": { "type": "string" }
+      },
+      "required": ["file", "line", "column", "severity", "message"]
+    }
+  },
+  "required": ["success", "message", "errors", "diagnostics"]
+}

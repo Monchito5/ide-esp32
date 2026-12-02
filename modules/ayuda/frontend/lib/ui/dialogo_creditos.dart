@@ -1,5 +1,6 @@
 // Archivo: modules/ayuda/frontend/lib/ui/dialogo_creditos.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 import '../contenido/contenido_ayuda.dart';
 import 'componentes.dart';
@@ -17,11 +18,15 @@ class DialogoCreditos extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TokensIde.of(context);
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      backgroundColor: Colors.white,
-      surfaceTintColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      backgroundColor: tokens.superficie,
+      surfaceTintColor: tokens.superficie,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: tokens.bordeControl),
+      ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 580),
@@ -49,16 +54,17 @@ class DialogoCreditos extends StatelessWidget {
             ),
             Container(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: PaletaAyuda.borde)),
+              decoration: BoxDecoration(
+                color: tokens.superficieElevada,
+                border: Border(top: BorderSide(color: tokens.bordeControl)),
               ),
               child: Row(
                 children: <Widget>[
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'El orden de los módulos no implica jerarquía.',
                       style: TextStyle(
-                        color: PaletaAyuda.textoSutil,
+                        color: tokens.textoSecundario,
                         fontSize: 11.5,
                       ),
                     ),
@@ -85,14 +91,15 @@ class _TarjetaModulo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (Color fondo, Color texto) = _coloresEstado(modulo.estado);
+    final tokens = TokensIde.of(context);
+    final (Color fondo, Color texto) = _coloresEstado(modulo.estado, tokens);
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: PaletaAyuda.fondo,
+        color: tokens.superficieElevada,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: PaletaAyuda.borde),
+        border: Border.all(color: tokens.bordeControl),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -102,8 +109,8 @@ class _TarjetaModulo extends StatelessWidget {
               Expanded(
                 child: Text(
                   modulo.nombre,
-                  style: const TextStyle(
-                    color: PaletaAyuda.texto,
+                  style: TextStyle(
+                    color: tokens.textoPrimario,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -119,8 +126,8 @@ class _TarjetaModulo extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             modulo.descripcion,
-            style: const TextStyle(
-              color: PaletaAyuda.textoSutil,
+            style: TextStyle(
+              color: tokens.textoSecundario,
               fontSize: 11.5,
               height: 1.4,
             ),
@@ -139,16 +146,16 @@ class _TarjetaModulo extends StatelessWidget {
                       children: <Widget>[
                         Text(
                           integrante.nombre,
-                          style: const TextStyle(
-                            color: PaletaAyuda.texto,
+                          style: TextStyle(
+                            color: tokens.textoPrimario,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         Text(
                           integrante.rol,
-                          style: const TextStyle(
-                            color: PaletaAyuda.textoSutil,
+                          style: TextStyle(
+                            color: tokens.textoSecundario,
                             fontSize: 11,
                           ),
                         ),
@@ -163,14 +170,14 @@ class _TarjetaModulo extends StatelessWidget {
     );
   }
 
-  (Color, Color) _coloresEstado(String estado) {
+  (Color, Color) _coloresEstado(String estado, TokensIde tokens) {
     switch (estado) {
       case 'Activo':
-        return (const Color(0xFFE7F6E7), const Color(0xFF1B7A1B));
+        return (tokens.exito.withOpacity(0.18), tokens.exito);
       case 'En desarrollo':
-        return (const Color(0xFFFEF3C7), const Color(0xFF92400E));
+        return (tokens.advertencia.withOpacity(0.18), tokens.advertencia);
       default:
-        return (const Color(0xFFEEF2F7), const Color(0xFF475569));
+        return (tokens.superficie, tokens.textoSecundario);
     }
   }
 }

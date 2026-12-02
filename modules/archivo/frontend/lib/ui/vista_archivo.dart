@@ -1,13 +1,19 @@
 // Archivo: modules/archivo/frontend/lib/ui/vista_archivo.dart
 import 'package:flutter/material.dart';
+import 'package:ide_core/ide_core.dart';
 
 import '../api_archivo.dart';
 
-/// Vista del modulo Archivo: lista de recientes y acciones del menu Archivo.
+/// Vista del modulo Archivo: gestion de documentos reales, recientes y sketchbook sincronizados con el Editor.
 class VistaArchivo extends StatefulWidget {
-  const VistaArchivo({super.key, required this.api});
+  const VistaArchivo({
+    super.key,
+    required this.api,
+    this.espacioTrabajo,
+  });
 
   final ApiArchivo api;
+  final EstadoEspacioTrabajoIde? espacioTrabajo;
 
   @override
   State<VistaArchivo> createState() => _VistaArchivoState();
@@ -15,155 +21,509 @@ class VistaArchivo extends StatefulWidget {
 
 class _VistaArchivoState extends State<VistaArchivo> {
   List<String> _recientes = const [];
+  List<Map<String, dynamic>> _proyectosSketchbook = const [];
   bool _cargando = false;
+
+  EstadoEspacioTrabajoIde get _workspace =>
+      widget.espacioTrabajo ?? estadoEspacioTrabajoGlobal;
 
   @override
   void initState() {
     super.initState();
-    _cargarRecientes();
+    _cargarSubmenus();
   }
 
-  Future<void> _cargarRecientes() async {
+  Future<void> _cargarSubmenus() async {
     setState(() => _cargando = true);
     final r = await widget.api.obtenerSubmenus();
+    if (!mounted) return;
     setState(() => _cargando = false);
     if (!r.ok) {
-      _mostrarError('Submenus: ${r.error}');
+      _mostrarSnack('Recientes/Sketchbook (offline): ${r.error}',
+          esError: false);
       return;
     }
-    final archivos = r.data?['files'] as List?;
+    final data = r.data ?? const <String, dynamic>{};
+    final meta = data['metadata'] as Map<String, dynamic>? ?? const {};
+    final recientesRaw = (meta['recent_files'] as List?) ??
+        (data['files'] as List?) ??
+        const <dynamic>[];
+    final proyectosRaw =
+        (meta['sketchbook_projects'] as List?) ?? const <dynamic>[];
     setState(() {
-      _recientes = (archivos ?? const []).cast<String>();
+      _recientes = recientesRaw.map((e) => e.toString()).toList();
+      _proyectosSketchbook = proyectosRaw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
     });
   }
 
   void _mostrarSnack(String mensaje, {bool esError = false}) {
+    if (!mounted) return;
+    final tokens = TokensIde.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(mensaje),
-        backgroundColor: esError ? Colors.red : Colors.green,
+        content: Text(
+          mensaje,
+          style: TextStyle(color: tokens.sobrePrimario),
+        ),
+        backgroundColor: esError ? tokens.error : tokens.exito,
       ),
     );
   }
 
-  Future<ResultadoApi<Map<String, dynamic>>> _ejecutar(
-      ResultadoApi<Map<String, dynamic>> r, String etiqueta) async {
-    if (!r.ok) {
-      _mostrarSnack('$etiqueta: ${r.error}', esError: true);
-      return r;
+  Future<String?> _pedirTexto({
+    required String titulo,
+    required String etiqueta,
+    required String sugerencia,
+    String valorInicial = '',
+  }) async {
+    final ctrl = TextEditingController(text: valorInicial);
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(titulo, style: const TextStyle(fontSize: 15)),
+          content: SizedBox(
+            width: 440,
+            child: TextField(
+              controller: ctrl,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: etiqueta,
+                hintText: sugerencia,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+              onSubmitted: (_) {
+                final v = ctrl.text.trim();
+                if (v.isNotEmpty) Navigator.of(ctx).pop(v);
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final v = ctrl.text.trim();
+                if (v.isNotEmpty) Navigator.of(ctx).pop(v);
+              },
+              child: const Text('Aceptar'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      ctrl.dispose();
     }
-    _mostrarSnack(
-        '$etiqueta: ${r.data?['result'] ?? r.data?['mensaje'] ?? 'ok'}');
-    await _cargarRecientes();
-    return r;
   }
 
-  Widget _boton(IconData icono, String etiqueta,
-      Future<ResultadoApi<Map<String, dynamic>>> Function() accion) {
-    return ElevatedButton.icon(
-      onPressed: () async {
-        final r = await accion();
-        await _ejecutar(r, etiqueta);
-      },
-      icon: Icon(icono),
-      label: Text(etiqueta),
+  Future<void> _accionNuevoSketch() async {
+    final r = await widget.api.nuevoSketch();
+    if (!mounted) return;
+    final contenido = r.ok
+        ? (r.data?['content']?.toString() ??
+            EstadoEspacioTrabajoIde.plantillaEspIdfPredeterminada)
+        : EstadoEspacioTrabajoIde.plantillaEspIdfPredeterminada;
+    _workspace.nuevoDocumento(contenido: contenido);
+    _workspace
+        .registrarLog('Nuevo proyecto ESP-IDF inicializado en el Editor.');
+    _workspace.navegarA('editor');
+    _mostrarSnack('Nuevo sketch creado y cargado en el Editor.');
+  }
+
+  Future<void> _accionAbrirArchivo([String? rutaDirecta]) async {
+    final ruta = rutaDirecta ??
+        await _pedirTexto(
+          titulo: 'Abrir archivo fuente',
+          etiqueta: 'Ruta del archivo (.c, .cpp, .h, .ino)',
+          sugerencia: r'C:\proyectos\mi_sketch\main\main.c',
+          valorInicial: _workspace.rutaArchivoActual ?? '',
+        );
+    if (ruta == null || ruta.trim().isEmpty) return;
+
+    final r = await widget.api.abrirArchivo(filepath: ruta.trim());
+    if (!mounted) return;
+    if (!r.ok || r.data?['success'] == false) {
+      final err =
+          r.data?['errors'] is List && (r.data!['errors'] as List).isNotEmpty
+              ? (r.data!['errors'] as List).join(', ')
+              : (r.error ?? r.data?['result'] ?? 'No se pudo abrir el archivo');
+      _mostrarSnack('Abrir archivo: $err', esError: true);
+      return;
+    }
+
+    final contenido = r.data?['content']?.toString() ?? '';
+    final archivos = (r.data?['files'] as List?) ?? const [];
+    final rutaResuelta =
+        archivos.isNotEmpty ? archivos.first.toString() : ruta.trim();
+
+    _workspace.abrirDocumento(ruta: rutaResuelta, contenido: contenido);
+    _workspace.registrarLog('Archivo cargado en Editor: $rutaResuelta');
+    await _cargarSubmenus();
+    if (!mounted) return;
+    _workspace.navegarA('editor');
+    _mostrarSnack('Archivo cargado en el Editor.');
+  }
+
+  Future<void> _accionGuardar({bool forzarGuardarComo = false}) async {
+    String? ruta = _workspace.rutaArchivoActual;
+    if (forzarGuardarComo || ruta == null || ruta.trim().isEmpty) {
+      ruta = await _pedirTexto(
+        titulo: forzarGuardarComo ? 'Guardar como' : 'Guardar archivo',
+        etiqueta: 'Ruta destino del archivo',
+        sugerencia: r'datos\sketchbook\mi_proyecto\main.c',
+        valorInicial: _workspace.rutaArchivoActual ??
+            'datos/sketchbook/${_workspace.nombreProyecto}/${_workspace.nombreArchivoActual}',
+      );
+      if (ruta == null || ruta.trim().isEmpty) return;
+    }
+
+    final r = forzarGuardarComo
+        ? await widget.api.guardarComo(
+            filepath: ruta.trim(),
+            content: _workspace.codigoActual,
+          )
+        : await widget.api.guardarArchivo(
+            filepath: ruta.trim(),
+            content: _workspace.codigoActual,
+          );
+    if (!mounted) return;
+    if (!r.ok || r.data?['success'] == false) {
+      _mostrarSnack(
+        'Error al guardar: ${r.error ?? r.data?['result'] ?? 'desconocido'}',
+        esError: true,
+      );
+      return;
+    }
+    final files = (r.data?['files'] as List?) ?? const [];
+    final rutaFinal = files.isNotEmpty ? files.first.toString() : ruta.trim();
+    _workspace.marcarGuardado(rutaFinal);
+    _workspace.registrarLog('Archivo guardado en: $rutaFinal');
+    _mostrarSnack('Guardado: ${rutaFinal.split(RegExp(r'[\\/]')).last}');
+    await _cargarSubmenus();
+  }
+
+  Future<void> _accionNuevoArchivoEnProyecto() async {
+    final nombre = await _pedirTexto(
+      titulo: 'Nuevo archivo en proyecto',
+      etiqueta: 'Nombre de archivo (ej. sensor.c, sensor.h)',
+      sugerencia: 'sensor.c',
+    );
+    if (nombre == null || nombre.trim().isEmpty) return;
+
+    final r = await widget.api.crearArchivoEnProyecto(
+      filename: nombre.trim(),
+      projectDir: _workspace.rutaProyecto,
+      content: '// Archivo ${nombre.trim()}\n',
+    );
+    if (!mounted) return;
+    if (!r.ok || r.data?['success'] == false) {
+      _mostrarSnack(
+        'No se pudo crear archivo: ${r.data?['errors'] ?? r.error}',
+        esError: true,
+      );
+      return;
+    }
+    final files = (r.data?['files'] as List?) ?? const [];
+    final rutaCreada =
+        files.isNotEmpty ? files.first.toString() : nombre.trim();
+    _workspace.abrirDocumento(
+      ruta: rutaCreada,
+      contenido: r.data?['content']?.toString() ?? '// ${nombre.trim()}\n',
+    );
+    _workspace.navegarA('editor');
+    _mostrarSnack('Archivo ${nombre.trim()} creado y abierto en Editor.');
+  }
+
+  Future<void> _accionRecargar() async {
+    final ruta = _workspace.rutaArchivoActual;
+    if (ruta == null || ruta.isEmpty) {
+      _mostrarSnack('Guarda o abre un archivo antes de recargar.',
+          esError: true);
+      return;
+    }
+    final r = await widget.api.recargarSketch(filepath: ruta);
+    if (!mounted) return;
+    if (!r.ok || r.data?['success'] == false) {
+      _mostrarSnack('Recargar: ${r.error ?? r.data?['result']}', esError: true);
+      return;
+    }
+    _workspace.abrirDocumento(
+      ruta: ruta,
+      contenido: r.data?['content']?.toString() ?? _workspace.codigoActual,
+    );
+    _mostrarSnack('Archivo recargado desde disco.');
+  }
+
+  Future<void> _accionCerrar() async {
+    final ruta = _workspace.rutaArchivoActual ?? '';
+    await widget.api.cerrarSketch(filepath: ruta);
+    if (!mounted) return;
+    _workspace.nuevoDocumento();
+    _mostrarSnack('Documento cerrado; editor reiniciado a plantilla base.');
+  }
+
+  Future<void> _accionInfoSketch() async {
+    final ruta = _workspace.rutaArchivoActual;
+    if (ruta == null || ruta.isEmpty) {
+      _mostrarSnack(
+        'Documento en memoria (${_workspace.nombreArchivoActual}, '
+        '${_workspace.codigoActual.length} caracteres).',
+      );
+      return;
+    }
+    final r = await widget.api.obtenerInfoSketch(filepath: ruta);
+    if (!mounted) return;
+    if (!r.ok) {
+      _mostrarSnack('Info sketch: ${r.error}', esError: true);
+      return;
+    }
+    _mostrarSnack(
+      'Archivo: $ruta (${r.data?['size_bytes'] ?? r.data?['lines'] ?? 'OK'})',
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Acciones del menu Archivo
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Archivo',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+    final tokens = TokensIde.of(context);
+    return AnimatedBuilder(
+      animation: _workspace,
+      builder: (context, _) {
+        return Container(
+          color: tokens.fondo,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _boton(Icons.description, 'Nuevo sketch',
-                          widget.api.nuevoSketch),
-                      _boton(Icons.folder_open, 'Abrir archivo', () async {
-                        final r = await widget.api.abrirArchivo(filepath: '');
-                        return _ejecutar(r, 'Abrir archivo');
-                      }),
-                      _boton(Icons.save, 'Guardar archivo', () async {
-                        final r = await widget.api
-                            .guardarArchivo(filepath: '', content: '');
-                        return _ejecutar(r, 'Guardar archivo');
-                      }),
-                      _boton(Icons.save_as, 'Guardar como', () async {
-                        final r = await widget.api
-                            .guardarComo(filepath: '', content: '');
-                        return _ejecutar(r, 'Guardar como');
-                      }),
-                      _boton(Icons.refresh, 'Recargar sketch', () async {
-                        final r = await widget.api.recargarSketch(filepath: '');
-                        return _ejecutar(r, 'Recargar sketch');
-                      }),
-                      _boton(Icons.close, 'Cerrar sketch', () async {
-                        final r = await widget.api.cerrarSketch(filepath: '');
-                        return _ejecutar(r, 'Cerrar sketch');
-                      }),
-                      _boton(Icons.save, 'Plantilla base',
-                          widget.api.obtenerPlantillaBase),
-                      _boton(Icons.info, 'Info sketch', () async {
-                        final r =
-                            await widget.api.obtenerInfoSketch(filepath: '');
-                        return _ejecutar(r, 'Info sketch');
-                      }),
-                      _boton(Icons.restore, 'Restablecer preferencias',
-                          widget.api.restablecerPreferencias),
-                      _boton(Icons.delete, 'Limpiar recientes',
-                          widget.api.limpiarRecientes),
+                      Row(
+                        children: [
+                          Icon(Icons.folder_open, color: tokens.primario),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Gestor de Archivos y Proyectos',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _cargarSubmenus,
+                            icon: const Icon(Icons.refresh, size: 16),
+                            label: const Text('Actualizar'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Documento activo: ${_workspace.nombreArchivoActual}'
+                        '${_workspace.tieneCambiosSinGuardar ? " (sin guardar)" : ""}'
+                        '${_workspace.rutaArchivoActual != null ? " — ${_workspace.rutaArchivoActual}" : " (en memoria)"}',
+                        style: TemaIde.estiloTabular(
+                          fontSize: 12,
+                          color: tokens.textoSecundario,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            key: const Key('archivo_btn_nuevo'),
+                            onPressed: _accionNuevoSketch,
+                            icon: const Icon(Icons.description, size: 16),
+                            label: const Text('Nuevo sketch'),
+                          ),
+                          ElevatedButton.icon(
+                            key: const Key('archivo_btn_abrir'),
+                            onPressed: () => _accionAbrirArchivo(),
+                            icon: const Icon(Icons.folder_open, size: 16),
+                            label: const Text('Abrir archivo'),
+                          ),
+                          ElevatedButton.icon(
+                            key: const Key('archivo_btn_guardar'),
+                            onPressed: () => _accionGuardar(),
+                            icon: const Icon(Icons.save, size: 16),
+                            label: const Text('Guardar'),
+                          ),
+                          ElevatedButton.icon(
+                            onPressed: () =>
+                                _accionGuardar(forzarGuardarComo: true),
+                            icon: const Icon(Icons.save_as, size: 16),
+                            label: const Text('Guardar como'),
+                          ),
+                          ElevatedButton.icon(
+                            onPressed: _accionNuevoArchivoEnProyecto,
+                            icon: const Icon(Icons.note_add, size: 16),
+                            label: const Text('Nuevo archivo en proyecto'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _accionRecargar,
+                            icon: const Icon(Icons.refresh, size: 16),
+                            label: const Text('Recargar'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _accionCerrar,
+                            icon: const Icon(Icons.close, size: 16),
+                            label: const Text('Cerrar'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _accionInfoSketch,
+                            icon: const Icon(Icons.info_outline, size: 16),
+                            label: const Text('Info sketch'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final r = await widget.api.limpiarRecientes();
+                              if (!mounted) return;
+                              if (r.ok) {
+                                setState(() => _recientes = const []);
+                                _mostrarSnack('Lista de recientes limpiada.');
+                              }
+                            },
+                            icon: const Icon(Icons.delete_outline, size: 16),
+                            label: const Text('Limpiar recientes'),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          // Lista de archivos recientes
-          Text(
-            'Archivos recientes (${_recientes.length})',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: _cargando
-                ? const Center(child: CircularProgressIndicator())
-                : _recientes.isEmpty
-                    ? const Center(child: Text('Sin archivos recientes'))
-                    : ListView.builder(
-                        itemCount: _recientes.length,
-                        itemBuilder: (context, i) {
-                          final ruta = _recientes[i];
-                          return ListTile(
-                            leading: const Icon(Icons.description),
-                            title: Text(ruta.split('/').last),
-                            subtitle: Text(ruta),
-                          );
-                        },
+              const SizedBox(height: 14),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Archivos recientes (${_recientes.length})',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 8),
+                              Expanded(
+                                child: _cargando
+                                    ? const Center(
+                                        child: CircularProgressIndicator())
+                                    : _recientes.isEmpty
+                                        ? Center(
+                                            child: Text(
+                                              'Sin archivos recientes.\nUsa "Abrir archivo" o "Guardar como".',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                  color:
+                                                      tokens.textoSecundario),
+                                            ),
+                                          )
+                                        : ListView.builder(
+                                            itemCount: _recientes.length,
+                                            itemBuilder: (context, i) {
+                                              final ruta = _recientes[i];
+                                              return ListTile(
+                                                dense: true,
+                                                leading: Icon(Icons.description,
+                                                    color: tokens.primario),
+                                                title: Text(ruta
+                                                    .split(RegExp(r'[\\/]'))
+                                                    .last),
+                                                subtitle: Text(
+                                                  ruta,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                trailing: const Icon(
+                                                    Icons.open_in_new,
+                                                    size: 16),
+                                                onTap: () =>
+                                                    _accionAbrirArchivo(ruta),
+                                              );
+                                            },
+                                          ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Proyectos en Sketchbook (${_proyectosSketchbook.length})',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 8),
+                              Expanded(
+                                child: _proyectosSketchbook.isEmpty
+                                    ? Center(
+                                        child: Text(
+                                          'Sin proyectos guardados en sketchbook aún.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                              color: tokens.textoSecundario),
+                                        ),
+                                      )
+                                    : ListView.builder(
+                                        itemCount: _proyectosSketchbook.length,
+                                        itemBuilder: (context, i) {
+                                          final p = _proyectosSketchbook[i];
+                                          final nombre =
+                                              p['name']?.toString() ??
+                                                  'Proyecto';
+                                          final ruta =
+                                              p['main_file']?.toString() ??
+                                                  p['path']?.toString() ??
+                                                  '';
+                                          return ListTile(
+                                            dense: true,
+                                            leading: Icon(Icons.folder,
+                                                color: tokens.secundario),
+                                            title: Text(nombre),
+                                            subtitle: Text(
+                                              ruta,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            onTap: ruta.isNotEmpty
+                                                ? () =>
+                                                    _accionAbrirArchivo(ruta)
+                                                : null,
+                                          );
+                                        },
+                                      ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
-  }
-
-  void _mostrarError(String mensaje) {
-    _mostrarSnack(mensaje, esError: true);
   }
 }

@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://esp32ide.com/schemas/flash-websocket.schema.json",
+  "title": "FlashWebSocket",
+  "description": "ws://127.0.0.1:8765/api/v1/compilador/ws/flash — flasheo en vivo con idf.py flash",
+  "definitions": {
+    "StartFlash": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "START_FLASH" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "port": { "type": "string", "example": "COM4" },
+            "projectName": { "type": "string", "description": "Proyecto ya compilado con /api/v1/compilador/compile" },
+            "baudrate": { "type": "integer", "default": 460800 }
+          },
+          "required": ["port", "projectName"]
+        }
+      },
+      "required": ["action", "payload"]
+    },
+    "ServerMessage": {
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["INFO", "PROGRESS", "WARNING", "SUCCESS", "ERROR"] },
+        "stage": {
+          "type": "string",
+          "enum": ["CONNECTED", "INIT", "CONNECTING", "ERASING", "WRITING_FLASH", "VERIFYING", "FLASHING", "DONE", "FAILED"],
+          "description": "DONE y FAILED son finales; INIT llega solo con type=ERROR (parámetros inválidos)"
+        },
+        "progress": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "Porcentaje global (todas las imágenes: bootloader, tabla de particiones y app)" },
+        "message": { "type": "string" }
+      },
+      "required": ["type", "stage", "message"]
+    }
+  }
+}

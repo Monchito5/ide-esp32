@@ -408,3 +408,31 @@ def test_cola_sqlite_asincrona_rafaga_alta_frecuencia(tmp_path: Path):
         # 1 evento SYS de conexion + 250 eventos RX en rafaga
         assert filas[0]["total"] == 251
         gestor.desconectar()
+
+
+def test_cola_sqlite_metricas_y_descarte_controlado(tmp_path: Path):
+    """Riesgo 4: Verifica metricas de descarte controlado en cola SQLite saturada y reinicio limpio."""
+    import queue
+
+    from herramientas_backend.controllers.monitor_serie import GestorMonitorSerie
+
+    with _bd_temporal_aislada(tmp_path):
+        gestor = GestorMonitorSerie()
+        assert gestor.obtener_estado()["eventos_descartados_sqlite"] == 0
+
+        gestor.conectar(puerto="VIRTUAL", baudrate=115200, modo="emulado")
+
+        def _forzar_cola_llena(_item):
+            raise queue.Full
+
+        original_put = gestor._cola_sqlite.put_nowait
+        gestor._cola_sqlite.put_nowait = _forzar_cola_llena  # type: ignore[method-assign]
+        try:
+            gestor.inyectar_linea_rx("I (500) ESP32S3: prueba saturacion 1")
+            gestor.inyectar_linea_rx("I (501) ESP32S3: prueba saturacion 2")
+        finally:
+            gestor._cola_sqlite.put_nowait = original_put  # type: ignore[method-assign]
+
+        assert gestor.obtener_estado()["eventos_descartados_sqlite"] == 2
+        gestor.reiniciar_para_pruebas()
+        assert gestor.obtener_estado()["eventos_descartados_sqlite"] == 0

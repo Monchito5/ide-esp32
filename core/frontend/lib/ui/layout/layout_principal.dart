@@ -1,9 +1,12 @@
 // Archivo: core/frontend/lib/ui/layout/layout_principal.dart
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../nucleo/acciones_ayuda.dart';
+import '../../nucleo/estado_espacio_trabajo.dart';
 import '../../nucleo/registro_modulos.dart';
 import '../componentes/dialogos_flasheo.dart';
 import '../componentes/panel_monitor_serie.dart';
@@ -11,16 +14,8 @@ import '../componentes/panel_plotter_serie.dart';
 import '../temas/tema_ide.dart';
 import '../temas/tokens_ide.dart';
 
-const String _plantillaEspIdfPredeterminada = '''#include <stdio.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-
-void app_main(void) {
-  printf("IDE ESP32 — Firmware iniciado con Espressif ESP-IDF\\n");
-  while (1) {
-    vTaskDelay(pdMS_TO_TICKS(1000));
-  }
-}''';
+const int _limiteLineasConsola = 500;
+const Duration _timeoutPeticionArchivo = Duration(seconds: 10);
 
 const List<Map<String, dynamic>> _perfilesEspressifLocales = [
   {
@@ -93,6 +88,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   static const String _apiBase = 'http://127.0.0.1:8765/api/v1';
 
   int _indiceNavRail = 0;
+  String? _vistaExtraId;
   List<Map<String, dynamic>> _perfilesPlacas =
       List.of(_perfilesEspressifLocales);
   String _placaSeleccionada = 'ESP32-S3 DevKitC-1';
@@ -106,10 +102,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   String? _ultimoPartitionsBin;
   String? _ultimoNvsSslBin;
   String? _ultimoAppBin;
+  int _ultimaRevisionWorkspace = -1;
 
-  final TextEditingController _codigoController = TextEditingController(
-    text: _plantillaEspIdfPredeterminada,
-  );
+  late final TextEditingController _codigoFallbackController;
 
   final List<String> _logsConsola = [
     'Salida:',
@@ -119,6 +114,18 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   @override
   void initState() {
     super.initState();
+    final ws = estadoEspacioTrabajoGlobal;
+    _ultimaRevisionWorkspace = ws.revisionDocumento;
+    _codigoFallbackController = TextEditingController(text: ws.codigoActual);
+    ws.actualizarHardware(
+      placa: _placaSeleccionada,
+      target: _targetIdfSeleccionado,
+      puerto: _puertoSeleccionado,
+    );
+    ws.onSolicitarDestino = _navegarADestinoPorId;
+    ws.onRegistrarLog = _agregarLog;
+    ws.addListener(_alCambiarWorkspace);
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _inicializarConexionHardware();
     });
@@ -126,8 +133,72 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
 
   @override
   void dispose() {
-    _codigoController.dispose();
+    final ws = estadoEspacioTrabajoGlobal;
+    ws.removeListener(_alCambiarWorkspace);
+    if (ws.onSolicitarDestino == _navegarADestinoPorId) {
+      ws.onSolicitarDestino = null;
+    }
+    if (ws.onRegistrarLog == _agregarLog) {
+      ws.onRegistrarLog = null;
+    }
+    _codigoFallbackController.dispose();
     super.dispose();
+  }
+
+  void _alCambiarWorkspace() {
+    if (!mounted) return;
+    final ws = estadoEspacioTrabajoGlobal;
+    if (ws.revisionDocumento != _ultimaRevisionWorkspace ||
+        _codigoFallbackController.text != ws.codigoActual) {
+      _ultimaRevisionWorkspace = ws.revisionDocumento;
+      _codigoFallbackController.value = TextEditingValue(
+        text: ws.codigoActual,
+        selection: TextSelection.collapsed(
+          offset: ws.codigoActual.length,
+        ),
+      );
+    }
+    setState(() {});
+  }
+
+  void _navegarADestinoPorId(String idDestino) {
+    if (!mounted) return;
+    setState(() {
+      switch (idDestino) {
+        case 'editor':
+          _vistaExtraId = null;
+          _indiceNavRail = 0;
+          break;
+        case 'archivo':
+          _vistaExtraId = null;
+          _indiceNavRail = 2;
+          break;
+        case 'monitor':
+          _vistaExtraId = null;
+          _indiceNavRail = 3;
+          break;
+        case 'plotter':
+          _vistaExtraId = null;
+          _indiceNavRail = 4;
+          break;
+        case 'simulacion':
+          _vistaExtraId = null;
+          _modoOperacion = 'Modo Simulación';
+          _indiceNavRail = 6;
+          break;
+        case 'compilador':
+          _vistaExtraId = null;
+          _indiceNavRail = 7;
+          break;
+        case 'sketch':
+          _vistaExtraId = null;
+          _indiceNavRail = 8;
+          break;
+        default:
+          _vistaExtraId = idDestino;
+          break;
+      }
+    });
   }
 
   Map<String, dynamic> _perfilActual() {
@@ -153,12 +224,22 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         _targetIdfSeleccionado = encontrado['target_idf'].toString();
       }
     });
+    estadoEspacioTrabajoGlobal.actualizarHardware(
+      placa: _placaSeleccionada,
+      target: _targetIdfSeleccionado,
+    );
   }
 
   void _agregarLog(String mensaje) {
     if (!mounted) return;
     setState(() {
       _logsConsola.add(mensaje);
+      if (_logsConsola.length > _limiteLineasConsola) {
+        _logsConsola.removeRange(
+          0,
+          _logsConsola.length - _limiteLineasConsola,
+        );
+      }
       _estadoIde = mensaje.replaceAll('...', '').trim();
       if (_estadoIde.isEmpty) _estadoIde = 'Listo';
     });
@@ -220,6 +301,11 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
               _targetIdfSeleccionado = target;
               _macDetectada = mac;
             });
+            estadoEspacioTrabajoGlobal.actualizarHardware(
+              placa: placa,
+              target: target,
+              puerto: puerto,
+            );
           }
           final detalleMac = mac != null ? ' | MAC: $mac' : '';
           _agregarLog(
@@ -279,24 +365,44 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   Future<void> _compilarConEspIdf({bool mostrarRutasBinarios = false}) async {
     if (_compilando) return;
     setState(() => _compilando = true);
+    final ws = estadoEspacioTrabajoGlobal;
+    final String codigo = ws.codigoActual;
+    final String nombreProyecto = ws.nombreProyecto;
+    final String nombreArchivo = ws.nombreArchivoActual;
     _agregarLog(
-      'Iniciando compilacion nativa Espressif ESP-IDF para $_placaSeleccionada (target: $_targetIdfSeleccionado)...',
+      'Iniciando compilación nativa Espressif ESP-IDF para $_placaSeleccionada (target: $_targetIdfSeleccionado)...',
     );
 
     try {
-      final resp = await http
+      http.Response resp = await http
           .post(
-            Uri.parse('$_apiBase/sketch/compilar-codigo'),
+            Uri.parse('$_apiBase/compilador/compile'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'codigo': _codigoController.text,
-              'nombre_proyecto': 'esp32_sketch',
-              'nombre_archivo': 'main.c',
+              'code': codigo,
               'target': _targetIdfSeleccionado,
-              'incluir_base64': false,
+              'filename': nombreArchivo,
+              'projectName': nombreProyecto,
+              if (ws.rutaProyecto != null) 'projectPath': ws.rutaProyecto,
             }),
           )
           .timeout(const Duration(minutes: 10));
+
+      if (resp.statusCode == 404 || resp.statusCode == 405) {
+        resp = await http
+            .post(
+              Uri.parse('$_apiBase/sketch/compilar-codigo'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'codigo': codigo,
+                'nombre_proyecto': nombreProyecto,
+                'nombre_archivo': nombreArchivo,
+                'target': _targetIdfSeleccionado,
+                'incluir_base64': false,
+              }),
+            )
+            .timeout(const Duration(minutes: 10));
+      }
 
       if (resp.statusCode == 200) {
         final datos = jsonDecode(resp.body) as Map<String, dynamic>;
@@ -307,7 +413,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           _agregarLog(adv);
         }
 
-        final logs = datos['compilation_logs']?.toString() ?? '';
+        final logs = datos['stdout']?.toString() ??
+            datos['compilation_logs']?.toString() ??
+            '';
         if (logs.trim().isNotEmpty) {
           final lineas = logs.trim().split('\n');
           final ultimas =
@@ -317,13 +425,28 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           }
         }
 
+        final diagnosticosRaw = (datos['diagnostics'] as List?) ?? const [];
+        final diagnosticos = diagnosticosRaw
+            .whereType<Map>()
+            .map(
+              (m) => DiagnosticoCompilacionIde.fromJson(
+                Map<String, dynamic>.from(m),
+              ),
+            )
+            .toList();
+        ws.actualizarDiagnosticos(diagnosticos);
+
         if (datos['success'] == true) {
           final binarios =
               (datos['binaries'] as List?)?.cast<Map<String, dynamic>>() ?? [];
           _agregarLog(
             datos['result_summary']?.toString() ??
-                'Compilacion ESP-IDF completada exitosamente.',
+                'Compilación ESP-IDF completada exitosamente.',
           );
+          final String? binaryPathUnico = datos['binaryPath']?.toString();
+          if (binaryPathUnico != null && binaryPathUnico.isNotEmpty) {
+            _ultimoAppBin = binaryPathUnico;
+          }
           for (final bin in binarios) {
             final nombre = bin['filename']?.toString() ?? '';
             final offset = bin['flash_offset'];
@@ -347,10 +470,21 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                   const [];
           _agregarLog(
             datos['result_summary']?.toString() ??
-                'Fallo en la compilacion ESP-IDF.',
+                'Fallo en la compilación ESP-IDF.',
           );
           for (final err in errores) {
             _agregarLog('ERROR ESP-IDF: $err');
+          }
+          for (final d in diagnosticos) {
+            _agregarLog(
+              '${d.archivo}:${d.linea}:${d.columna} [${d.severidad}] ${d.mensaje}',
+            );
+          }
+          final stderrTexto = datos['stderr']?.toString().trim() ?? '';
+          if (stderrTexto.isNotEmpty &&
+              errores.isEmpty &&
+              diagnosticos.isEmpty) {
+            _agregarLog('ERROR ESP-IDF: $stderrTexto');
           }
         }
       } else {
@@ -360,7 +494,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       }
     } catch (e) {
       _agregarLog(
-        'No se pudo conectar al motor de compilacion ESP-IDF en el backend: $e',
+        'No se pudo conectar al motor de compilación ESP-IDF en el backend: $e',
       );
     } finally {
       if (mounted) {
@@ -400,47 +534,223 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     );
   }
 
+  Widget _construirEditorFallback(TokensIde tokens) {
+    final lineasCodigo = _codigoFallbackController.text.split('\n').length;
+    final totalLineas = lineasCodigo < 15 ? 15 : lineasCodigo;
+    return Container(
+      color: tokens.lienzo,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 38,
+            color: tokens.superficiePrimaria,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: ListView.builder(
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: totalLineas,
+              itemBuilder: (context, index) => Text(
+                '${index + 1}',
+                textAlign: TextAlign.center,
+                style: TemaIde.estiloTabular(
+                  color: tokens.textoSecundario,
+                  fontSize: 11,
+                  monospace: true,
+                ),
+              ),
+            ),
+          ),
+          VerticalDivider(width: 1, color: tokens.borde),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: TextField(
+                controller: _codigoFallbackController,
+                onChanged: (valor) {
+                  estadoEspacioTrabajoGlobal.actualizarCodigo(
+                    valor,
+                    desdeEditor: true,
+                  );
+                },
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
+                style: TextStyle(
+                  color: tokens.textoPrimario,
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                ),
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _construirPanelCentral(BuildContext context, TokensIde tokens) {
+    final bool esSimulacion = _modoOperacion == 'Modo Simulación';
+    if (_vistaExtraId != null) {
+      final modExtra = widget.registro.obtenerPorId(_vistaExtraId!);
+      if (modExtra != null) {
+        return modExtra.construirVista(context);
+      }
+    }
+    switch (_indiceNavRail) {
+      case 2:
+        final modArchivo = widget.registro.obtenerPorId('archivo');
+        if (modArchivo != null) return modArchivo.construirVista(context);
+        break;
+      case 3:
+        return PanelMonitorSerie(
+          apiBase: _apiBase,
+          puertoSugerido: _puertoSeleccionado,
+          modoSimulacion: esSimulacion,
+          onLogIde: _agregarLog,
+          onAbrirPlotter: () => setState(() {
+            _vistaExtraId = null;
+            _indiceNavRail = 4;
+          }),
+        );
+      case 4:
+        return PanelPlotterSerie(
+          apiBase: _apiBase,
+          onLogIde: _agregarLog,
+        );
+      case 6:
+        final modSim = widget.registro.obtenerPorId('simulacion');
+        if (modSim != null) return modSim.construirVista(context);
+        break;
+      case 7:
+        final modCompilador = widget.registro.obtenerPorId('compilador');
+        if (modCompilador != null) return modCompilador.construirVista(context);
+        return _construirFallbackModulo(
+          tokens,
+          titulo: 'Módulo Compilador ESP-IDF',
+          descripcion:
+              'El módulo compilador no está registrado en esta instancia.',
+        );
+      case 8:
+        final modSketch = widget.registro.obtenerPorId('sketch');
+        if (modSketch != null) return modSketch.construirVista(context);
+        break;
+      default:
+        break;
+    }
+    final modEditor = widget.registro.obtenerPorId('editor');
+    if (modEditor != null) {
+      return modEditor.construirVista(context);
+    }
+    return _construirEditorFallback(tokens);
+  }
+
+  Widget _construirFallbackModulo(
+    TokensIde tokens, {
+    required String titulo,
+    required String descripcion,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.extension_off, size: 42, color: tokens.textoSecundario),
+            const SizedBox(height: 12),
+            Text(
+              titulo,
+              style: TextStyle(
+                color: tokens.textoPrimario,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              descripcion,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: tokens.textoSecundario, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = TokensIde.of(context);
+    final ws = estadoEspacioTrabajoGlobal;
     final bool esSimulacion = _modoOperacion == 'Modo Simulación';
-    final lineasCodigo = _codigoController.text.split('\n').length;
-    final totalLineas = lineasCodigo < 15 ? 15 : lineasCodigo;
     final moduloSimulacion = widget.registro.obtenerPorId('simulacion');
 
     return Scaffold(
       backgroundColor: tokens.lienzo,
       appBar: AppBar(
-        title: Text(widget.titulo, style: const TextStyle(fontSize: 15)),
+        title: Text(
+          '${widget.titulo} — ${ws.nombreArchivoActual}${ws.tieneCambiosSinGuardar ? "*" : ""}',
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 15),
+        ),
         backgroundColor: tokens.superficiePrimaria,
         foregroundColor: tokens.textoPrimario,
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
               decoration: BoxDecoration(
                 color: esSimulacion
-                    ? Colors.orange.shade700
+                    ? tokens.advertencia
                     : tokens.superficieSecundaria,
                 borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: tokens.borde),
+                border: Border.all(
+                  color: esSimulacion ? tokens.advertencia : tokens.borde,
+                ),
               ),
               child: DropdownButton<String>(
                 value: _modoOperacion,
                 dropdownColor: tokens.superficieSecundaria,
+                iconEnabledColor:
+                    esSimulacion ? tokens.sobrePrimario : tokens.textoPrimario,
                 style: TextStyle(
-                  color: esSimulacion ? Colors.white : tokens.textoPrimario,
+                  color: tokens.textoPrimario,
                   fontSize: 11,
+                  fontWeight: FontWeight.w500,
                 ),
                 underline: const SizedBox(),
+                selectedItemBuilder: (context) {
+                  return <String>['Modo Físico', 'Modo Simulación'].map((v) {
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        v,
+                        style: TextStyle(
+                          color: esSimulacion
+                              ? tokens.sobrePrimario
+                              : tokens.textoPrimario,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    );
+                  }).toList();
+                },
                 items: <String>[
                   'Modo Físico',
                   'Modo Simulación',
                 ].map<DropdownMenuItem<String>>((String value) {
                   return DropdownMenuItem<String>(
                     value: value,
-                    child: Text(value),
+                    child: Text(
+                      value,
+                      style: TextStyle(
+                        color: tokens.textoPrimario,
+                        fontSize: 11,
+                      ),
+                    ),
                   );
                 }).toList(),
                 onChanged: (String? newValue) {
@@ -449,6 +759,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                       _modoOperacion = newValue;
                       if (newValue == 'Modo Simulación' &&
                           moduloSimulacion != null) {
+                        _vistaExtraId = null;
                         _indiceNavRail = 6;
                       }
                     });
@@ -477,6 +788,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 child: DropdownButton<String>(
                   value: _puertoSeleccionado,
                   dropdownColor: tokens.superficieSecundaria,
+                  iconEnabledColor: tokens.textoPrimario,
                   style: TextStyle(color: tokens.textoPrimario, fontSize: 11),
                   underline: const SizedBox(),
                   items: <String>[
@@ -492,12 +804,21 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                       .map<DropdownMenuItem<String>>((String value) {
                     return DropdownMenuItem<String>(
                       value: value,
-                      child: Text(value),
+                      child: Text(
+                        value,
+                        style: TextStyle(
+                          color: tokens.textoPrimario,
+                          fontSize: 11,
+                        ),
+                      ),
                     );
                   }).toList(),
                   onChanged: (String? newValue) {
                     if (newValue != null) {
                       setState(() => _puertoSeleccionado = newValue);
+                      estadoEspacioTrabajoGlobal.actualizarHardware(
+                        puerto: newValue,
+                      );
                       _agregarLog('Puerto físico seleccionado: $newValue');
                     }
                   },
@@ -555,7 +876,10 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             onPressed: () async {
               if (esSimulacion) {
                 if (moduloSimulacion != null) {
-                  setState(() => _indiceNavRail = 6);
+                  setState(() {
+                    _vistaExtraId = null;
+                    _indiceNavRail = 6;
+                  });
                 }
                 await _ejecutarSimulacionCircuito();
               } else {
@@ -576,131 +900,185 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       body: Column(
         children: [
           Container(
+            width: double.infinity,
             color: tokens.superficiePrimaria,
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Row(
-              children: [
-                _buildMenuButton(
-                  context,
-                  'Archivo',
-                  ['Nuevo', 'Abrir', 'Guardar', 'Salir'],
-                ),
-                _buildMenuButton(
-                  context,
-                  'Editar',
-                  ['Deshacer', 'Rehacer', 'Cortar', 'Copiar', 'Pegar'],
-                ),
-                _buildMenuButton(
-                  context,
-                  'Ver',
-                  [
-                    'Simulador de Circuitos',
-                    'Editor de Código (ESP-IDF)',
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _buildMenuButton(
+                    context,
+                    'Archivo',
+                    [
+                      'Nuevo',
+                      'Abrir...',
+                      'Guardar',
+                      'Guardar como...',
+                      'Gestor de Archivos',
+                      'Cerrar',
+                      'Salir',
+                    ],
+                  ),
+                  _buildMenuButton(
+                    context,
+                    'Editar',
+                    [
+                      'Deshacer',
+                      'Rehacer',
+                      'Cortar',
+                      'Copiar',
+                      'Pegar',
+                      'Seleccionar todo',
+                      'Comentar / Descomentar',
+                      'Buscar y Reemplazar',
+                      'Ir a línea...',
+                      'Auto Formato',
+                    ],
+                  ),
+                  _buildMenuButton(
+                    context,
+                    'Ver',
+                    [
+                      'Editor de Código (ESP-IDF)',
+                      'Gestor de Archivos',
+                      'Compilador ESP-IDF',
+                      'Gestor de Proyectos Sketch',
+                      'Simulador de Circuitos',
+                      'Monitor Serie',
+                      'Plotter Serie',
+                      'Registro de Logs (Menu-Log)',
+                      'Tema: Oscuro (Circuito)',
+                      'Tema: Claro',
+                      'Tema: Alto Contraste',
+                    ],
+                  ),
+                  _buildMenuButton(
+                    context,
+                    'Sketch',
+                    [
+                      'Verificar / Compilar',
+                      'Subir',
+                      'Flasheo Completo (esptool)',
+                      'Exportar binario',
+                      'Abrir Gestor Sketch',
+                      'Abrir Compilador ESP-IDF',
+                    ],
+                  ),
+                  _buildMenuButton(context, 'Herramientas', [
+                    'Placa',
+                    'Puerto',
+                    'Detectar placa ESP32',
+                    'Estado ESP-IDF',
+                    'Grabar Bootloader',
+                    'Tabla de Particiones',
+                    'Certificados SSL (NVS)',
+                    'Flasheo Completo',
+                    'Auto Formato',
                     'Monitor Serie',
-                    'Plotter Serie',
-                    'Tema: Oscuro (Circuito)',
-                    'Tema: Claro',
-                    'Tema: Alto Contraste',
-                  ],
-                ),
-                _buildMenuButton(
-                  context,
-                  'Sketch',
-                  [
-                    'Verificar / Compilar',
-                    'Subir',
-                    'Flasheo Completo (esptool)',
-                    'Exportar binario',
-                  ],
-                ),
-                _buildMenuButton(context, 'Herramientas', [
-                  'Placa',
-                  'Puerto',
-                  'Detectar placa ESP32',
-                  'Estado ESP-IDF',
-                  'Grabar Bootloader',
-                  'Tabla de Particiones',
-                  'Certificados SSL (NVS)',
-                  'Flasheo Completo',
-                  'Auto Formato',
-                  'Monitor Serie',
-                  'Recargar datos',
-                ]),
-                _buildMenuButton(context, 'Ayuda', [
-                  'Documentación',
-                  'Preguntas frecuentes',
-                  'Créditos',
-                  'Acerca de',
-                  'Enlaces rápidos',
-                ]),
-                const Spacer(),
-              ],
+                    'Panel de Herramientas Avanzado',
+                    'Recargar datos',
+                  ]),
+                  _buildMenuButton(context, 'Ayuda', [
+                    'Documentación',
+                    'Preguntas frecuentes',
+                    'Créditos',
+                    'Acerca de',
+                    'Enlaces rápidos',
+                  ]),
+                ],
+              ),
             ),
           ),
           Divider(height: 1, color: tokens.borde),
           Expanded(
             child: Row(
               children: [
-                NavigationRail(
-                  selectedIndex: _indiceNavRail,
-                  onDestinationSelected: (index) {
-                    setState(() {
-                      _indiceNavRail = index;
-                      if (index == 6) {
-                        _modoOperacion = 'Modo Simulación';
-                      }
-                    });
-                    if (index == 1) {
-                      _mostrarDialogoPlaca(context);
-                    } else if (index == 5) {
-                      _mostrarModalInformacionPlaca(context);
-                    }
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    const int totalDestinos = 9;
+                    final double minHeight = math.max(
+                      constraints.maxHeight,
+                      totalDestinos * 60.0,
+                    );
+                    return SingleChildScrollView(
+                      child: SizedBox(
+                        height: minHeight,
+                        child: NavigationRail(
+                          selectedIndex: _indiceNavRail,
+                          onDestinationSelected: (index) {
+                            setState(() {
+                              _vistaExtraId = null;
+                              _indiceNavRail = index;
+                              if (index == 6) {
+                                _modoOperacion = 'Modo Simulación';
+                              }
+                            });
+                            if (index == 1) {
+                              _mostrarDialogoPlaca(context);
+                            } else if (index == 5) {
+                              _mostrarModalInformacionPlaca(context);
+                            }
+                          },
+                          labelType: NavigationRailLabelType.all,
+                          backgroundColor: tokens.superficiePrimaria,
+                          selectedIconTheme: IconThemeData(
+                            color: tokens.acento,
+                          ),
+                          unselectedIconTheme: IconThemeData(
+                            color: tokens.textoSecundario,
+                          ),
+                          selectedLabelTextStyle: TextStyle(
+                            color: tokens.acento,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11,
+                          ),
+                          unselectedLabelTextStyle: TextStyle(
+                            color: tokens.textoSecundario,
+                            fontSize: 11,
+                          ),
+                          destinations: const [
+                            NavigationRailDestination(
+                              icon: Icon(Icons.code),
+                              label: Text('Sketch'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.memory),
+                              label: Text('Placas'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.folder_open),
+                              label: Text('Archivo'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.computer),
+                              label: Text('Monitor'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.show_chart),
+                              label: Text('Plotter'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.info_outline),
+                              label: Text('Info.'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.developer_board),
+                              label: Text('Simulador'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.precision_manufacturing),
+                              label: Text('Compilador'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.build_circle_outlined),
+                              label: Text('Proyectos'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
                   },
-                  labelType: NavigationRailLabelType.all,
-                  backgroundColor: tokens.superficiePrimaria,
-                  selectedIconTheme: IconThemeData(
-                    color: tokens.acento,
-                  ),
-                  unselectedIconTheme: IconThemeData(
-                    color: tokens.textoSecundario,
-                  ),
-                  selectedLabelTextStyle: TextStyle(
-                    color: tokens.acento,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  unselectedLabelTextStyle: TextStyle(
-                    color: tokens.textoSecundario,
-                  ),
-                  destinations: const [
-                    NavigationRailDestination(
-                      icon: Icon(Icons.code),
-                      label: Text('Sketch'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.memory),
-                      label: Text('Placas'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.library_books),
-                      label: Text('Librerías'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.computer),
-                      label: Text('Monitor'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.show_chart),
-                      label: Text('Plotter'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.info_outline),
-                      label: Text('Info.'),
-                    ),
-                    NavigationRailDestination(
-                      icon: Icon(Icons.developer_board),
-                      label: Text('Simulador'),
-                    ),
-                  ],
                 ),
                 VerticalDivider(width: 1, thickness: 1, color: tokens.borde),
                 Expanded(
@@ -708,85 +1086,12 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                   child: Column(
                     children: [
                       Expanded(
-                        child: _indiceNavRail == 3
-                            ? PanelMonitorSerie(
-                                apiBase: _apiBase,
-                                puertoSugerido: _puertoSeleccionado,
-                                modoSimulacion: esSimulacion,
-                                onLogIde: _agregarLog,
-                                onAbrirPlotter: () =>
-                                    setState(() => _indiceNavRail = 4),
-                              )
-                            : _indiceNavRail == 4
-                                ? PanelPlotterSerie(
-                                    apiBase: _apiBase,
-                                    onLogIde: _agregarLog,
-                                  )
-                                : (_indiceNavRail == 6 &&
-                                        moduloSimulacion != null)
-                                    ? moduloSimulacion.construirVista(context)
-                                    : Container(
-                                        color: tokens.lienzo,
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Container(
-                                              width: 38,
-                                              color: tokens.superficiePrimaria,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      vertical: 12),
-                                              child: ListView.builder(
-                                                physics:
-                                                    const NeverScrollableScrollPhysics(),
-                                                itemCount: totalLineas,
-                                                itemBuilder: (context, index) =>
-                                                    Text(
-                                                  '${index + 1}',
-                                                  textAlign: TextAlign.center,
-                                                  style: TemaIde.estiloTabular(
-                                                    color:
-                                                        tokens.textoSecundario,
-                                                    fontSize: 11,
-                                                    monospace: true,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            VerticalDivider(
-                                                width: 1, color: tokens.borde),
-                                            Expanded(
-                                              child: Padding(
-                                                padding:
-                                                    const EdgeInsets.all(8.0),
-                                                child: TextField(
-                                                  controller: _codigoController,
-                                                  onChanged: (_) =>
-                                                      setState(() {}),
-                                                  maxLines: null,
-                                                  keyboardType:
-                                                      TextInputType.multiline,
-                                                  style: TextStyle(
-                                                    color: tokens.textoPrimario,
-                                                    fontFamily: 'monospace',
-                                                    fontSize: 13,
-                                                  ),
-                                                  decoration:
-                                                      const InputDecoration(
-                                                    border: InputBorder.none,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
+                        child: _construirPanelCentral(context, tokens),
                       ),
-                      if (_indiceNavRail != 6) ...[
+                      if (_vistaExtraId != null || _indiceNavRail != 6) ...[
                         Divider(height: 1, color: tokens.borde),
                         Container(
-                          height: 110,
+                          height: 112,
                           color: tokens.superficiePrimaria,
                           padding: const EdgeInsets.all(6),
                           child: Column(
@@ -794,14 +1099,45 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                             children: [
                               Row(
                                 children: [
-                                  Text(
-                                    'SALIDA ESP-IDF (${_targetIdfSeleccionado.toUpperCase()})',
-                                    style: TextStyle(
-                                      color: tokens.textoSecundario,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
+                                  Expanded(
+                                    child: Text(
+                                      'SALIDA ESP-IDF (${_targetIdfSeleccionado.toUpperCase()})',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: tokens.textoSecundario,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
+                                  if (ws.diagnosticos.isNotEmpty)
+                                    TextButton.icon(
+                                      onPressed: () {
+                                        ws.irADiagnostico(
+                                            ws.diagnosticos.first);
+                                      },
+                                      icon: Icon(
+                                        Icons.error_outline,
+                                        size: 13,
+                                        color: tokens.error,
+                                      ),
+                                      label: Text(
+                                        '${ws.diagnosticos.length} diagnóstico(s)',
+                                        style: TextStyle(
+                                          color: tokens.error,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 0,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 2),
@@ -809,10 +1145,23 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                                 child: ListView.builder(
                                   itemCount: _logsConsola.length,
                                   itemBuilder: (context, index) {
+                                    final linea = _logsConsola[index];
+                                    final esError = linea
+                                            .toUpperCase()
+                                            .contains('ERROR') ||
+                                        linea.toUpperCase().contains('FALL');
+                                    final esAviso = linea
+                                            .toUpperCase()
+                                            .contains('AVISO') ||
+                                        linea.toUpperCase().contains('WARN');
                                     return Text(
-                                      _logsConsola[index],
+                                      linea,
                                       style: TextStyle(
-                                        color: tokens.exito,
+                                        color: esError
+                                            ? tokens.error
+                                            : esAviso
+                                                ? tokens.advertencia
+                                                : tokens.exito,
                                         fontFamily: 'monospace',
                                         fontSize: 11,
                                       ),
@@ -835,8 +1184,8 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: Row(
               children: [
-                SizedBox(
-                  width: 185,
+                Flexible(
+                  flex: 2,
                   child: Text(
                     '$_placaSeleccionada ($_targetIdfSeleccionado)',
                     style: TextStyle(color: tokens.textoPrimario, fontSize: 11),
@@ -844,8 +1193,8 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                   ),
                 ),
                 Text(' | ', style: TextStyle(color: tokens.textoSecundario)),
-                SizedBox(
-                  width: 140,
+                Flexible(
+                  flex: 2,
                   child: Text(
                     esSimulacion
                         ? 'Simulación'
@@ -862,6 +1211,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 ),
                 Text(' | ', style: TextStyle(color: tokens.textoSecundario)),
                 Expanded(
+                  flex: 4,
                   child: Text(
                     _estadoIde,
                     style: TextStyle(
@@ -871,6 +1221,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   'ESP-IDF | v1.0.0',
                   style: TextStyle(color: tokens.textoSecundario, fontSize: 11),
@@ -915,10 +1266,10 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                     ),
                   ),
                   if (tieneSubmenu)
-                    const Icon(
+                    Icon(
                       Icons.chevron_right,
                       size: 14,
-                      color: Colors.grey,
+                      color: tokens.textoSecundario,
                     ),
                 ],
               ),
@@ -937,10 +1288,11 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     showDialog(
       context: context,
       builder: (BuildContext ctx) {
+        final tokens = TokensIde.of(ctx);
         return AlertDialog(
           title: Row(
             children: [
-              const Icon(Icons.memory, color: Colors.blueAccent),
+              Icon(Icons.memory, color: tokens.acento),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -989,8 +1341,8 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 style: TextStyle(fontSize: 12),
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue,
-                foregroundColor: Colors.white,
+                backgroundColor: tokens.acento,
+                foregroundColor: tokens.sobrePrimario,
               ),
             ),
             TextButton(
@@ -1007,6 +1359,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     showDialog(
       context: context,
       builder: (BuildContext ctx) {
+        final tokens = TokensIde.of(ctx);
         final nombresPlacas = _perfilesPlacas
             .map((p) => p['nombre']?.toString() ?? '')
             .where((n) => n.isNotEmpty)
@@ -1027,16 +1380,16 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 final opcion = opciones[index];
                 if (opcion == 'Información de la placa') {
                   return ListTile(
-                    leading: const Icon(
+                    leading: Icon(
                       Icons.info_outline,
-                      color: Colors.blue,
+                      color: tokens.acento,
                       size: 20,
                     ),
                     title: Text(
                       opcion,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: Colors.blue,
+                        color: tokens.acento,
                         fontSize: 13,
                       ),
                     ),
@@ -1127,6 +1480,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                     onChanged: (val) {
                       if (val != null) {
                         setState(() => _puertoSeleccionado = val);
+                        estadoEspacioTrabajoGlobal.actualizarHardware(
+                          puerto: val,
+                        );
                         _agregarLog('Puerto físico configurado: $val');
                         Navigator.of(ctx).pop();
                       }
@@ -1135,6 +1491,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                   title: Text(puerto, style: const TextStyle(fontSize: 13)),
                   onTap: () {
                     setState(() => _puertoSeleccionado = puerto);
+                    estadoEspacioTrabajoGlobal.actualizarHardware(
+                      puerto: puerto,
+                    );
                     _agregarLog('Puerto físico configurado: $puerto');
                     Navigator.of(ctx).pop();
                   },
@@ -1161,7 +1520,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   }
 
   void _autoFormatoCodigo() {
-    final texto = _codigoController.text;
+    final acciones = estadoEspacioTrabajoGlobal.accionesEditor;
+    if (acciones?.autoFormato != null) {
+      acciones!.autoFormato!.call();
+      _agregarLog('Auto Formato aplicado en el editor activo.');
+      return;
+    }
+    final texto = estadoEspacioTrabajoGlobal.codigoActual;
     final lineas = texto.split('\n');
     final buffer = StringBuffer();
     int indentacion = 0;
@@ -1179,16 +1544,183 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         indentacion += 2;
       }
     }
-    setState(() {
-      _codigoController.text = buffer.toString().trim();
-    });
+    estadoEspacioTrabajoGlobal.actualizarCodigo(buffer.toString().trim());
     _agregarLog('Auto Formato aplicado al código fuente.');
+  }
+
+  Future<String?> _pedirRutaDialogo({
+    required String titulo,
+    required String etiquetaCampo,
+    required String textoInicial,
+    required String etiquetaBoton,
+  }) async {
+    final controlador = TextEditingController(text: textoInicial);
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(titulo, style: const TextStyle(fontSize: 15)),
+          content: TextField(
+            controller: controlador,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: etiquetaCampo,
+              hintText: 'ej. proyectos/blink/main/main.c',
+            ),
+            onSubmitted: (val) => Navigator.of(ctx).pop(val.trim()),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(controlador.text.trim()),
+              child: Text(etiquetaBoton),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controlador.dispose();
+    }
+  }
+
+  Future<void> _accionNuevoArchivo() async {
+    try {
+      final resp = await http
+          .post(Uri.parse('$_apiBase/archivo/nuevo'))
+          .timeout(_timeoutPeticionArchivo);
+      if (resp.statusCode == 200) {
+        final d = jsonDecode(resp.body) as Map<String, dynamic>;
+        final contenido = d['content']?.toString() ?? '';
+        estadoEspacioTrabajoGlobal.nuevoDocumento(
+          contenido: contenido.contains('app_main')
+              ? contenido
+              : EstadoEspacioTrabajoIde.plantillaEspIdfPredeterminada,
+        );
+      } else {
+        estadoEspacioTrabajoGlobal.nuevoDocumento();
+      }
+    } catch (_) {
+      estadoEspacioTrabajoGlobal.nuevoDocumento();
+    }
+    _navegarADestinoPorId('editor');
+    _agregarLog('Nuevo archivo ESP-IDF (main.c) listo en el editor.');
+  }
+
+  Future<void> _accionAbrirArchivo() async {
+    final ruta = await _pedirRutaDialogo(
+      titulo: 'Abrir archivo o sketch',
+      etiquetaCampo: 'Ruta del archivo en el servidor',
+      textoInicial: estadoEspacioTrabajoGlobal.rutaArchivoActual ??
+          'sketchbook/blink/main/main.c',
+      etiquetaBoton: 'Abrir',
+    );
+    if (ruta == null || ruta.isEmpty) return;
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('$_apiBase/archivo/abrir'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'filepath': ruta}),
+          )
+          .timeout(_timeoutPeticionArchivo);
+      if (resp.statusCode == 200) {
+        final d = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (d['success'] == true) {
+          final archivos =
+              (d['files'] as List?)?.map((e) => e.toString()).toList() ?? [];
+          final rutaFinal = archivos.isNotEmpty ? archivos.first : ruta;
+          estadoEspacioTrabajoGlobal.abrirDocumento(
+            ruta: rutaFinal,
+            contenido: d['content']?.toString() ?? '',
+          );
+          _navegarADestinoPorId('editor');
+          _agregarLog(d['result']?.toString() ?? 'Archivo abierto: $rutaFinal');
+          return;
+        }
+        _agregarLog(
+          'ERROR: ${(d['errors'] as List?)?.join(', ') ?? d['result'] ?? 'No se pudo abrir $ruta'}',
+        );
+      } else {
+        _agregarLog('ERROR HTTP ${resp.statusCode} al abrir $ruta');
+      }
+    } catch (e) {
+      _agregarLog('ERROR al abrir archivo: $e');
+    }
+  }
+
+  Future<void> _accionGuardarArchivo({bool forzarGuardarComo = false}) async {
+    final ws = estadoEspacioTrabajoGlobal;
+    String? ruta = ws.rutaArchivoActual;
+    if (forzarGuardarComo || ruta == null || ruta.trim().isEmpty) {
+      ruta = await _pedirRutaDialogo(
+        titulo:
+            forzarGuardarComo ? 'Guardar archivo como...' : 'Guardar archivo',
+        etiquetaCampo: 'Ruta destino',
+        textoInicial: ws.rutaArchivoActual ??
+            '${ws.nombreProyecto}/${ws.nombreArchivoActual}',
+        etiquetaBoton: 'Guardar',
+      );
+      if (ruta == null || ruta.isEmpty) return;
+    }
+
+    final endpoint = forzarGuardarComo ? 'guardar-como' : 'guardar';
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('$_apiBase/archivo/$endpoint'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'filepath': ruta,
+              'content': ws.codigoActual,
+              if (!forzarGuardarComo) 'create_project_folder': true,
+            }),
+          )
+          .timeout(_timeoutPeticionArchivo);
+      if (resp.statusCode == 200) {
+        final d = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (d['success'] == true) {
+          final archivos =
+              (d['files'] as List?)?.map((e) => e.toString()).toList() ?? [];
+          ws.marcarGuardado(archivos.isNotEmpty ? archivos.first : ruta);
+          _agregarLog(d['result']?.toString() ?? 'Archivo guardado en $ruta');
+          return;
+        }
+        _agregarLog(
+          'ERROR: ${(d['errors'] as List?)?.join(', ') ?? d['result'] ?? 'No se pudo guardar'}',
+        );
+      } else {
+        _agregarLog('ERROR HTTP ${resp.statusCode} al guardar $ruta');
+      }
+    } catch (e) {
+      _agregarLog('ERROR al guardar archivo: $e');
+    }
+  }
+
+  Future<void> _accionCerrarArchivo() async {
+    final ruta = estadoEspacioTrabajoGlobal.rutaArchivoActual;
+    try {
+      await http
+          .post(
+            Uri.parse('$_apiBase/archivo/cerrar'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({if (ruta != null) 'filepath': ruta}),
+          )
+          .timeout(_timeoutPeticionArchivo);
+    } catch (_) {
+      // Aun sin backend, cerramos el buffer activo limpiamente.
+    }
+    estadoEspacioTrabajoGlobal.nuevoDocumento();
+    _agregarLog('Documento cerrado; plantilla limpia restaurada en editor.');
   }
 
   void _manejarMenuAccion(BuildContext context, String titulo, String valor) {
     if (titulo == 'Ver') {
       if (valor == 'Simulador de Circuitos') {
         setState(() {
+          _vistaExtraId = null;
           _modoOperacion = 'Modo Simulación';
           _indiceNavRail = 6;
         });
@@ -1196,15 +1728,31 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         return;
       }
       if (valor == 'Editor de Código (ESP-IDF)') {
-        setState(() => _indiceNavRail = 0);
+        _navegarADestinoPorId('editor');
+        return;
+      }
+      if (valor == 'Gestor de Archivos') {
+        _navegarADestinoPorId('archivo');
+        return;
+      }
+      if (valor == 'Compilador ESP-IDF') {
+        _navegarADestinoPorId('compilador');
+        return;
+      }
+      if (valor == 'Gestor de Proyectos Sketch') {
+        _navegarADestinoPorId('sketch');
         return;
       }
       if (valor == 'Monitor Serie') {
-        setState(() => _indiceNavRail = 3);
+        _navegarADestinoPorId('monitor');
         return;
       }
       if (valor == 'Plotter Serie') {
-        setState(() => _indiceNavRail = 4);
+        _navegarADestinoPorId('plotter');
+        return;
+      }
+      if (valor == 'Registro de Logs (Menu-Log)') {
+        _navegarADestinoPorId('menu-log');
         return;
       }
       if (valor == 'Tema: Oscuro (Circuito)') {
@@ -1222,6 +1770,50 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         setState(() {});
         return;
       }
+    }
+    if (titulo == 'Editar') {
+      final acciones = estadoEspacioTrabajoGlobal.accionesEditor;
+      if (valor == 'Auto Formato') {
+        _autoFormatoCodigo();
+        return;
+      }
+      if (acciones == null) {
+        _navegarADestinoPorId('editor');
+        _agregarLog('Editor activado para ejecutar "$valor".');
+        return;
+      }
+      switch (valor) {
+        case 'Deshacer':
+          acciones.deshacer?.call();
+          break;
+        case 'Rehacer':
+          acciones.rehacer?.call();
+          break;
+        case 'Cortar':
+          acciones.cortar?.call();
+          break;
+        case 'Copiar':
+          acciones.copiar?.call();
+          break;
+        case 'Pegar':
+          acciones.pegar?.call();
+          break;
+        case 'Seleccionar todo':
+          acciones.seleccionarTodo?.call();
+          break;
+        case 'Comentar / Descomentar':
+          acciones.alternarComentario?.call();
+          break;
+        case 'Buscar y Reemplazar':
+          _navegarADestinoPorId('editor');
+          acciones.abrirBuscarReemplazar?.call();
+          break;
+        case 'Ir a línea...':
+          _navegarADestinoPorId('editor');
+          acciones.abrirIrALinea?.call();
+          break;
+      }
+      return;
     }
     if (titulo == 'Ayuda') {
       final AccionesAyuda? acciones = widget.accionesAyuda;
@@ -1249,6 +1841,14 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       }
       if (valor == 'Exportar binario') {
         _compilarConEspIdf(mostrarRutasBinarios: true);
+        return;
+      }
+      if (valor == 'Abrir Gestor Sketch') {
+        _navegarADestinoPorId('sketch');
+        return;
+      }
+      if (valor == 'Abrir Compilador ESP-IDF') {
+        _navegarADestinoPorId('compilador');
         return;
       }
       if (valor == 'Flasheo Completo (esptool)') {
@@ -1352,10 +1952,14 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         return;
       }
       if (valor == 'Monitor Serie') {
-        setState(() => _indiceNavRail = 3);
+        _navegarADestinoPorId('monitor');
         _agregarLog(
           'Monitor Serie abierto para $_puertoSeleccionado.',
         );
+        return;
+      }
+      if (valor == 'Panel de Herramientas Avanzado') {
+        _navegarADestinoPorId('herramientas');
         return;
       }
       if (valor == 'Recargar datos') {
@@ -1368,19 +1972,26 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     if (titulo == 'Archivo') {
       switch (valor) {
         case 'Nuevo':
-          setState(() {
-            _codigoController.text = _plantillaEspIdfPredeterminada;
-          });
-          _agregarLog('Nuevo proyecto C para Espressif ESP-IDF inicializado.');
+          _accionNuevoArchivo();
           break;
-        case 'Abrir':
-          _agregarLog('Usa el módulo Archivo para abrir proyectos locales.');
+        case 'Abrir...':
+          _accionAbrirArchivo();
           break;
         case 'Guardar':
-          _agregarLog('Proyecto sincronizado en área de trabajo.');
+          _accionGuardarArchivo();
+          break;
+        case 'Guardar como...':
+          _accionGuardarArchivo(forzarGuardarComo: true);
+          break;
+        case 'Gestor de Archivos':
+          _navegarADestinoPorId('archivo');
+          break;
+        case 'Cerrar':
+          _accionCerrarArchivo();
           break;
         case 'Salir':
-          _agregarLog('Cerrando IDE...');
+          _navegarADestinoPorId('editor');
+          _agregarLog('Sesión de trabajo guardada en espacio compartido.');
           break;
         default:
           _agregarLog('Menú [Archivo] -> $valor');

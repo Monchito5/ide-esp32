@@ -1,11 +1,10 @@
 // Archivo: modules/editor/frontend/lib/ui/componentes/dialogo_reemplazar_archivos.dart
 import 'package:flutter/material.dart';
 import 'package:ide_core/ide_core.dart';
+
 import '../../servicios/api_editor.dart';
 
 /// Cuadro de dialogo para buscar y reemplazar texto en multiples archivos.
-///
-/// Responsabilidad asignada a Dev C (Nathaniel).
 class DialogoReemplazarArchivos extends StatefulWidget {
   const DialogoReemplazarArchivos({
     super.key,
@@ -100,7 +99,6 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
   @override
   Widget build(BuildContext context) {
     final tokens = TokensIde.of(context);
-
     return AlertDialog(
       title: Row(
         children: [
@@ -204,12 +202,8 @@ class _DialogoReemplazarArchivosState extends State<DialogoReemplazarArchivos> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cerrar'),
         ),
-        ElevatedButton(
+        FilledButton(
           onPressed: _cargando ? null : _ejecutarReemplazo,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: tokens.primario,
-            foregroundColor: tokens.sobrePrimario,
-          ),
           child: const Text('Reemplazar todo'),
         ),
       ],

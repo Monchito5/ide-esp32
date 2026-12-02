@@ -10,8 +10,9 @@ class ApiSketch {
 
   final String baseUrl;
   final http.Client _cliente;
+  static const Duration _timeout = Duration(seconds: 15);
 
-  /// Solicita iniciar una compilacion ESP-IDF.
+  /// Solicita iniciar una compilacion ESP-IDF sobre un proyecto en disco.
   Future<Map<String, dynamic>> iniciarCompilacion({
     required String projectPath,
     int timeout = 1800,
@@ -19,15 +20,17 @@ class ApiSketch {
   }) async {
     final uri = Uri.parse('$baseUrl/sketch/compilar');
 
-    final respuesta = await _cliente.post(
-      uri,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'project_path': projectPath,
-        'timeout': timeout,
-        'target': target,
-      }),
-    );
+    final respuesta = await _cliente
+        .post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'project_path': projectPath,
+            'timeout': timeout,
+            'target': target,
+          }),
+        )
+        .timeout(_timeout);
 
     if (respuesta.statusCode != 202) {
       throw Exception(
@@ -39,10 +42,40 @@ class ApiSketch {
     return jsonDecode(respuesta.body) as Map<String, dynamic>;
   }
 
+  /// Compila codigo fuente en memoria desde el editor con CMake ESP-IDF.
+  Future<Map<String, dynamic>> compilarCodigo({
+    required String codigo,
+    String nombreProyecto = 'esp32_sketch',
+    String nombreArchivo = 'main.c',
+    String target = 'esp32s3',
+  }) async {
+    final uri = Uri.parse('$baseUrl/sketch/compilar-codigo');
+    final respuesta = await _cliente
+        .post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'codigo': codigo,
+            'nombre_proyecto': nombreProyecto,
+            'nombre_archivo': nombreArchivo,
+            'target': target,
+            'incluir_base64': false,
+          }),
+        )
+        .timeout(const Duration(minutes: 10));
+
+    if (respuesta.statusCode != 200) {
+      throw Exception(
+        'Error HTTP ${respuesta.statusCode}: ${respuesta.body}',
+      );
+    }
+    return jsonDecode(respuesta.body) as Map<String, dynamic>;
+  }
+
   /// Consulta el estado y resultado de una tarea.
   Future<Map<String, dynamic>> consultarTarea(String taskId) async {
     final uri = Uri.parse('$baseUrl/sketch/tareas/$taskId');
-    final respuesta = await _cliente.get(uri);
+    final respuesta = await _cliente.get(uri).timeout(_timeout);
 
     if (respuesta.statusCode != 200) {
       throw Exception(
@@ -61,7 +94,7 @@ class ApiSketch {
     final uri = Uri.parse('$baseUrl/sketch/archivos')
         .replace(queryParameters: {'project_path': projectPath});
 
-    final respuesta = await _cliente.get(uri);
+    final respuesta = await _cliente.get(uri).timeout(_timeout);
 
     if (respuesta.statusCode != 200) {
       throw Exception(

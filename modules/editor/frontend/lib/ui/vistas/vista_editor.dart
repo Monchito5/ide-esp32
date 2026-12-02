@@ -1,6 +1,7 @@
 // Archivo: modules/editor/frontend/lib/ui/vistas/vista_editor.dart
 import 'package:flutter/material.dart';
 import 'package:ide_core/ide_core.dart';
+
 import '../../nucleo/editor_state.dart';
 import '../../nucleo/shortcut_manager.dart';
 import '../../servicios/api_editor.dart';
@@ -9,10 +10,7 @@ import '../componentes/dialogo_reemplazar_archivos.dart';
 import '../componentes/find_replace_bar.dart';
 import '../componentes/menu_edit_widget.dart';
 
-/// Vista principal del modulo de edicion de codigo (Equipo Rojo).
-///
-/// Integra la barra de menus, atajos, resaltado de sintaxis, busqueda/reemplazo
-/// y soporte completo de temas TokensIde para Arduino IDE 2.3.10 / ESP-IDF.
+/// Vista principal del modulo de edicion de codigo.
 class VistaEditor extends StatefulWidget {
   const VistaEditor({
     super.key,
@@ -36,19 +34,41 @@ class _VistaEditorState extends State<VistaEditor> {
   @override
   void initState() {
     super.initState();
-    _scrollControllerTexto.addListener(() {
-      if (_scrollControllerLineas.hasClients &&
-          _scrollControllerLineas.offset != _scrollControllerTexto.offset) {
-        _scrollControllerLineas.jumpTo(_scrollControllerTexto.offset);
-      }
-    });
+    _scrollControllerTexto.addListener(_sincronizarScrollLineas);
+    final ws = widget.editorState.espacioTrabajo;
+    if (ws != null && ws.accionesEditor != null) {
+      final actual = ws.accionesEditor!;
+      ws.accionesEditor = AccionesEditorIde(
+        deshacer: actual.deshacer,
+        rehacer: actual.rehacer,
+        cortar: actual.cortar,
+        copiar: actual.copiar,
+        pegar: actual.pegar,
+        seleccionarTodo: actual.seleccionarTodo,
+        alternarComentario: actual.alternarComentario,
+        aumentarSangria: actual.aumentarSangria,
+        disminuirSangria: actual.disminuirSangria,
+        autoFormato: actual.autoFormato,
+        abrirBuscarReemplazar: actual.abrirBuscarReemplazar,
+        irALinea: actual.irALinea,
+        abrirIrALinea: _abrirDialogoIrALinea,
+      );
+    }
     if (widget.cargarConfiguracionInicial) {
       widget.editorState.cargarConfiguracion(widget.api);
     }
   }
 
+  void _sincronizarScrollLineas() {
+    if (_scrollControllerLineas.hasClients &&
+        _scrollControllerLineas.offset != _scrollControllerTexto.offset) {
+      _scrollControllerLineas.jumpTo(_scrollControllerTexto.offset);
+    }
+  }
+
   @override
   void dispose() {
+    _scrollControllerTexto.removeListener(_sincronizarScrollLineas);
     _scrollControllerTexto.dispose();
     _scrollControllerLineas.dispose();
     super.dispose();
@@ -70,13 +90,13 @@ class _VistaEditorState extends State<VistaEditor> {
       context,
       api: widget.api,
       terminoInicial: widget.editorState.searchManager.terminoBusqueda,
+      directorio: widget.editorState.espacioTrabajo?.rutaProyecto,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = TokensIde.of(context);
-
     return ListenableBuilder(
       listenable: widget.editorState,
       builder: (context, _) {
@@ -84,183 +104,213 @@ class _VistaEditorState extends State<VistaEditor> {
         final sm = state.searchManager;
         final em = state.editManager;
         final int totalLineas = state.totalLineas;
+        final diagnosticos = state.diagnosticosPorLinea;
+        final ws = state.espacioTrabajo;
+        final int zoomPct = (state.tamanioFuente / 14.0 * 100).toInt();
+        final String targetLabel =
+            ws?.targetIdfSeleccionado.toUpperCase() ?? 'ESP32-S3';
 
         return EditorShortcutWrapper(
           editorState: state,
           onGoToLineRequested: _abrirDialogoIrALinea,
           onReplaceInFilesRequested: _abrirDialogoReemplazarArchivos,
           api: widget.api,
-          child: Scaffold(
-            backgroundColor: tokens.lienzo,
-            body: Column(
+          child: Container(
+            color: tokens.lienzo,
+            child: Column(
               children: [
                 Container(
-                  color: tokens.superficieElevada,
-                  height: 34,
+                  color: tokens.superficie,
+                  height: 36,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Row(
-                    children: [
-                      MenuEditWidget(
-                        editorState: state,
-                        onGoToLineRequested: _abrirDialogoIrALinea,
-                        onReplaceInFilesRequested:
-                            _abrirDialogoReemplazarArchivos,
-                        api: widget.api,
-                      ),
-                      VerticalDivider(
-                        width: 12,
-                        indent: 6,
-                        endIndent: 6,
-                        color: tokens.bordeControl,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.undo,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        MenuEditWidget(
+                          editorState: state,
+                          onGoToLineRequested: _abrirDialogoIrALinea,
+                          onReplaceInFilesRequested:
+                              _abrirDialogoReemplazarArchivos,
+                          api: widget.api,
                         ),
-                        tooltip: 'Deshacer (Ctrl+Z)',
-                        onPressed: em.canUndo() ? em.undo : null,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.redo,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                        VerticalDivider(
+                          width: 12,
+                          indent: 6,
+                          endIndent: 6,
+                          color: tokens.bordeControl,
                         ),
-                        tooltip: 'Rehacer (Ctrl+Y)',
-                        onPressed: em.canRedo() ? em.redo : null,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.content_cut,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                        IconButton(
+                          icon: Icon(
+                            Icons.undo,
+                            size: 16,
+                            color: em.canUndo()
+                                ? tokens.textoPrimario
+                                : tokens.textoSecundario.withOpacity(0.4),
+                          ),
+                          tooltip: 'Deshacer (Ctrl+Z)',
+                          onPressed: em.canUndo() ? em.undo : null,
                         ),
-                        tooltip: 'Cortar (Ctrl+X)',
-                        onPressed: em.cut,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.content_copy,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                        IconButton(
+                          icon: Icon(
+                            Icons.redo,
+                            size: 16,
+                            color: em.canRedo()
+                                ? tokens.textoPrimario
+                                : tokens.textoSecundario.withOpacity(0.4),
+                          ),
+                          tooltip: 'Rehacer (Ctrl+Y)',
+                          onPressed: em.canRedo() ? em.redo : null,
                         ),
-                        tooltip: 'Copiar (Ctrl+C)',
-                        onPressed: em.copy,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.content_paste,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                        IconButton(
+                          icon: Icon(
+                            Icons.content_cut,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Cortar (Ctrl+X)',
+                          onPressed: em.cut,
                         ),
-                        tooltip: 'Pegar (Ctrl+V)',
-                        onPressed: em.paste,
-                      ),
-                      VerticalDivider(
-                        width: 12,
-                        indent: 6,
-                        endIndent: 6,
-                        color: tokens.bordeControl,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.comment,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                        IconButton(
+                          icon: Icon(
+                            Icons.content_copy,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Copiar (Ctrl+C)',
+                          onPressed: em.copy,
                         ),
-                        tooltip: 'Comentar / Descomentar (Ctrl+/)',
-                        onPressed: em.toggleComment,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.format_indent_increase,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                        IconButton(
+                          icon: Icon(
+                            Icons.content_paste,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Pegar (Ctrl+V)',
+                          onPressed: em.paste,
                         ),
-                        tooltip: 'Aumentar sangría (Ctrl+])',
-                        onPressed: em.increaseIndent,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.format_indent_decrease,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                        VerticalDivider(
+                          width: 12,
+                          indent: 6,
+                          endIndent: 6,
+                          color: tokens.bordeControl,
                         ),
-                        tooltip: 'Disminuir sangría (Ctrl+[)',
-                        onPressed: em.decreaseIndent,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.format_align_left,
-                          size: 16,
-                          color: tokens.exito,
+                        IconButton(
+                          icon: Icon(
+                            Icons.comment,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Comentar / Descomentar (Ctrl+/)',
+                          onPressed: em.toggleComment,
                         ),
-                        tooltip: 'Formato automático (Shift+Alt+F)',
-                        onPressed: em.autoFormatLocal,
-                      ),
-                      VerticalDivider(
-                        width: 12,
-                        indent: 6,
-                        endIndent: 6,
-                        color: tokens.bordeControl,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.search,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                        IconButton(
+                          icon: Icon(
+                            Icons.format_indent_increase,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Aumentar sangría (Ctrl+])',
+                          onPressed: em.increaseIndent,
                         ),
-                        tooltip: 'Buscar / Reemplazar (Ctrl+F)',
-                        onPressed: () => sm.setBarraVisible(!sm.barraVisible),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.arrow_forward,
-                          size: 16,
-                          color: tokens.textoPrimario,
+                        IconButton(
+                          icon: Icon(
+                            Icons.format_indent_decrease,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Disminuir sangría (Ctrl+[)',
+                          onPressed: em.decreaseIndent,
                         ),
-                        tooltip: 'Ir a línea... (Ctrl+G)',
-                        onPressed: _abrirDialogoIrALinea,
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        icon: Icon(
-                          Icons.remove,
-                          size: 14,
-                          color: tokens.textoPrimario,
+                        IconButton(
+                          icon: Icon(
+                            Icons.format_align_left,
+                            size: 16,
+                            color: tokens.exito,
+                          ),
+                          tooltip: 'Formato automático (Shift+Alt+F)',
+                          onPressed: em.autoFormatLocal,
                         ),
-                        tooltip: 'Reducir tamaño de fuente (Ctrl+-)',
-                        onPressed: () =>
-                            state.decreaseFontSize(api: widget.api),
-                      ),
-                      Text(
-                        '${state.tamanioFuente.toInt()} pt',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: tokens.textoPrimario,
+                        VerticalDivider(
+                          width: 12,
+                          indent: 6,
+                          endIndent: 6,
+                          color: tokens.bordeControl,
                         ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.add,
-                          size: 14,
-                          color: tokens.textoPrimario,
+                        IconButton(
+                          icon: Icon(
+                            Icons.search,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Buscar / Reemplazar (Ctrl+F)',
+                          onPressed: () => sm.setBarraVisible(!sm.barraVisible),
                         ),
-                        tooltip: 'Aumentar tamaño de fuente (Ctrl++)',
-                        onPressed: () =>
-                            state.increaseFontSize(api: widget.api),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
+                        IconButton(
+                          icon: Icon(
+                            Icons.arrow_forward,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Ir a línea... (Ctrl+G)',
+                          onPressed: _abrirDialogoIrALinea,
+                        ),
+                        const SizedBox(width: 16),
+                        if (ws != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.superficieElevada,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(
+                                color: tokens.bordeControl.withOpacity(0.5),
+                              ),
+                            ),
+                            child: Text(
+                              '${ws.nombreArchivoActual}'
+                              '${ws.tieneCambiosSinGuardar ? " •" : ""}',
+                              style: TemaIde.estiloTabular(
+                                fontSize: 11,
+                                color: tokens.textoPrimario,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(width: 12),
+                        IconButton(
+                          icon: Icon(
+                            Icons.remove,
+                            size: 14,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Reducir tamaño de fuente (Ctrl+-)',
+                          onPressed: () =>
+                              state.decreaseFontSize(api: widget.api),
+                        ),
+                        Text(
+                          '${state.tamanioFuente.toInt()} pt',
+                          style: TemaIde.estiloTabular(
+                            fontSize: 11,
+                            color: tokens.textoSecundario,
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.add,
+                            size: 14,
+                            color: tokens.textoPrimario,
+                          ),
+                          tooltip: 'Aumentar tamaño de fuente (Ctrl++)',
+                          onPressed: () =>
+                              state.increaseFontSize(api: widget.api),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: tokens.bordeControl,
-                ),
+                Divider(height: 1, thickness: 1, color: tokens.bordeControl),
                 Expanded(
                   child: Stack(
                     children: [
@@ -268,7 +318,7 @@ class _VistaEditorState extends State<VistaEditor> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            width: 46,
+                            width: 54,
                             color: tokens.superficie,
                             child: ListView.builder(
                               controller: _scrollControllerLineas,
@@ -279,22 +329,52 @@ class _VistaEditorState extends State<VistaEditor> {
                                 final int numLinea = index + 1;
                                 final bool esLineaActiva =
                                     numLinea == state.lineaActual;
+                                final diag = diagnosticos[numLinea];
 
-                                return Container(
-                                  height: state.tamanioFuente * 1.5,
-                                  alignment: Alignment.centerRight,
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: Text(
-                                    '$numLinea',
-                                    style: TextStyle(
-                                      color: esLineaActiva
-                                          ? tokens.textoPrimario
-                                          : tokens.textoSecundario,
-                                      fontSize: state.tamanioFuente * 0.85,
-                                      fontFamily: 'monospace',
-                                      fontWeight: esLineaActiva
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
+                                return Tooltip(
+                                  message: diag?.mensaje ?? '',
+                                  child: Container(
+                                    height: state.tamanioFuente * 1.5,
+                                    color: diag != null
+                                        ? (diag.severidad == 'warning'
+                                            ? tokens.advertencia
+                                                .withOpacity(0.18)
+                                            : tokens.error.withOpacity(0.22))
+                                        : null,
+                                    alignment: Alignment.centerRight,
+                                    padding: const EdgeInsets.only(
+                                      left: 4,
+                                      right: 8,
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        if (diag != null)
+                                          Icon(
+                                            diag.severidad == 'warning'
+                                                ? Icons.warning_amber
+                                                : Icons.error,
+                                            size: 10,
+                                            color: diag.severidad == 'warning'
+                                                ? tokens.advertencia
+                                                : tokens.error,
+                                          ),
+                                        if (diag != null)
+                                          const SizedBox(width: 2),
+                                        Text(
+                                          '$numLinea',
+                                          style: TemaIde.estiloTabular(
+                                            color: esLineaActiva
+                                                ? tokens.primario
+                                                : tokens.textoSecundario,
+                                            fontSize:
+                                                state.tamanioFuente * 0.85,
+                                            fontWeight: esLineaActiva
+                                                ? FontWeight.bold
+                                                : FontWeight.normal,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 );
@@ -332,15 +412,16 @@ class _VistaEditorState extends State<VistaEditor> {
                                           maxLines: null,
                                           keyboardType: TextInputType.multiline,
                                           cursorColor: tokens.primario,
-                                          style: TextStyle(
-                                            fontFamily: 'monospace',
+                                          style: TemaIde.estiloTabular(
                                             fontSize: state.tamanioFuente,
-                                            height: 1.5,
-                                            color: tokens.textoPrimario,
-                                          ),
+                                            color: tokens.sintaxisTexto,
+                                          ).copyWith(height: 1.5),
                                           decoration: const InputDecoration(
                                             isDense: true,
+                                            filled: false,
                                             border: InputBorder.none,
+                                            enabledBorder: InputBorder.none,
+                                            focusedBorder: InputBorder.none,
                                             contentPadding: EdgeInsets.zero,
                                           ),
                                         ),
@@ -362,66 +443,76 @@ class _VistaEditorState extends State<VistaEditor> {
                     ],
                   ),
                 ),
-                Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: tokens.bordeControl,
-                ),
+                Divider(height: 1, thickness: 1, color: tokens.bordeControl),
                 Container(
-                  color: tokens.superficie,
-                  height: 22,
+                  color: tokens.superficieElevada,
+                  height: 24,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      Text(
-                        'Ln ${state.lineaActual}, Col ${state.columnaActual}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: tokens.textoPrimario,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        Text(
+                          'Ln ${state.lineaActual}, Col ${state.columnaActual}',
+                          style: TemaIde.estiloTabular(
+                            fontSize: 11,
+                            color: tokens.textoPrimario,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        '${state.totalCaracteres} caracteres',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: tokens.textoSecundario,
+                        const SizedBox(width: 12),
+                        Text(
+                          '${state.totalCaracteres} caracteres',
+                          style: TemaIde.estiloTabular(
+                            fontSize: 11,
+                            color: tokens.textoSecundario,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        'Espacios: ${em.tamanoTabulacion}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: tokens.textoSecundario,
+                        const SizedBox(width: 12),
+                        Text(
+                          'Espacios: ${em.tamanoTabulacion}',
+                          style: TemaIde.estiloTabular(
+                            fontSize: 11,
+                            color: tokens.textoSecundario,
+                          ),
                         ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        'Zoom: ${(state.tamanioFuente / 14.0 * 100).toInt()}%',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: tokens.textoSecundario,
+                        if (diagnosticos.isNotEmpty) ...[
+                          const SizedBox(width: 12),
+                          Text(
+                            'Diagnósticos: ${diagnosticos.length}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: tokens.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 24),
+                        Text(
+                          'Zoom: $zoomPct%',
+                          style: TemaIde.estiloTabular(
+                            fontSize: 11,
+                            color: tokens.textoSecundario,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        'UTF-8',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: tokens.textoSecundario,
+                        const SizedBox(width: 12),
+                        Text(
+                          'UTF-8',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: tokens.textoSecundario,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        'C/C++ (ESP32-S3)',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: tokens.primario,
-                          fontWeight: FontWeight.bold,
+                        const SizedBox(width: 12),
+                        Text(
+                          'C/C++ ($targetLabel)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: tokens.primario,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],
