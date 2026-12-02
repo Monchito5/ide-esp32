@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import csv
 import io
 import json
@@ -25,6 +26,7 @@ from pydantic import BaseModel, Field
 import ide_core.db.connection as db_conn
 from ide_core.db.connection import conexion
 from ide_core.models.base import ejecutar
+from ide_core.utils.logger import log_sistema
 
 BAUDRATES_SOPORTADOS: list[int] = [
     9600,
@@ -327,6 +329,7 @@ class GestorMonitorSerie:
         self._stop_event = threading.Event()
         self._hilo_lector: Optional[threading.Thread] = None
         self._paso_onda: int = 0
+        self._eventos_descartados_sqlite: int = 0
         self._cola_sqlite: queue.Queue[tuple[Any, ...]] = queue.Queue(maxsize=4096)
         self._hilo_sqlite = threading.Thread(
             target=self._bucle_persistencia_sqlite,
@@ -350,29 +353,40 @@ class GestorMonitorSerie:
                     lote.append(self._cola_sqlite.get_nowait())
                 except queue.Empty:
                     break
-            try:
-                por_ruta: dict[str, list[tuple[Any, ...]]] = {}
-                for item in lote:
-                    ruta_bd = str(item[0])
-                    por_ruta.setdefault(ruta_bd, []).append(item[1:])
-                for ruta_bd, filas in por_ruta.items():
+            por_ruta: dict[str, list[tuple[Any, ...]]] = {}
+            for item in lote:
+                ruta_bd = str(item[0])
+                por_ruta.setdefault(ruta_bd, []).append(item[1:])
+            for ruta_bd, filas in por_ruta.items():
+                try:
                     conn = sqlite3.connect(
                         ruta_bd, check_same_thread=False, timeout=5.0
                     )
                     try:
+                        conn.execute("PRAGMA journal_mode = WAL;")
+                        conn.execute("PRAGMA synchronous = NORMAL;")
                         conn.execute("PRAGMA busy_timeout = 5000;")
                         conn.executemany(sql_insert, filas)
                         conn.commit()
                     finally:
                         conn.close()
-            except Exception:
-                # En pruebas unitarias sin esquema SQLite inicializado se conserva en memoria.
-                pass
-            finally:
-                for _ in lote:
-                    self._cola_sqlite.task_done()
+                except sqlite3.OperationalError as exc:
+                    if "no such table" not in str(exc).lower():
+                        log_sistema.warning(
+                            "Error persistiendo lote serial en SQLite (%s): %s",
+                            ruta_bd,
+                            exc,
+                        )
+                except Exception as exc:
+                    log_sistema.warning(
+                        "Error inesperado persistiendo lote serial en SQLite (%s): %s",
+                        ruta_bd,
+                        exc,
+                    )
+            for _ in lote:
+                self._cola_sqlite.task_done()
 
-    def sincronizar_persistencia(self, timeout_s: float = 0.5) -> None:
+    def sincronizar_persistencia(self, timeout_s: float = 1.0) -> None:
         """Espera de forma acotada a que la cola de escritura SQLite quede vacia."""
         limite = time.monotonic() + timeout_s
         while self._cola_sqlite.unfinished_tasks > 0 and time.monotonic() < limite:
@@ -387,6 +401,7 @@ class GestorMonitorSerie:
             self._seq = 0
             self._paso_onda = 0
             self._ultimo_error = None
+            self._eventos_descartados_sqlite = 0
 
     def _resolver_modo(self, puerto: str, modo: str) -> str:
         if modo in ("fisico", "emulado"):
@@ -456,7 +471,14 @@ class GestorMonitorSerie:
         try:
             self._cola_sqlite.put_nowait(fila_bd)
         except queue.Full:
-            pass
+            with self._lock:
+                self._eventos_descartados_sqlite += 1
+                total_desc = self._eventos_descartados_sqlite
+            if total_desc == 1 or total_desc % 100 == 0:
+                log_sistema.warning(
+                    "Cola SQLite del Monitor Serie saturada; eventos descartados: %d",
+                    total_desc,
+                )
 
         return evento
 
@@ -785,6 +807,7 @@ class GestorMonitorSerie:
                 "auto_reconectar": self._config["auto_reconectar"],
                 "ultimo_seq": self._seq,
                 "eventos_en_memoria": len(self._eventos),
+                "eventos_descartados_sqlite": self._eventos_descartados_sqlite,
                 "ultimo_error": self._ultimo_error,
                 "baudrates_soportados": BAUDRATES_SOPORTADOS,
             }
@@ -861,6 +884,7 @@ class GestorMonitorSerie:
 
 
 gestor_monitor_global = GestorMonitorSerie()
+atexit.register(gestor_monitor_global.sincronizar_persistencia, 1.5)
 
 
 def conectar_monitor_serie(solicitud: SolicitudConectarMonitor) -> dict[str, Any]:
