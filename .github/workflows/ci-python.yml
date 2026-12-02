@@ -9,6 +9,8 @@ on:
     paths:
       - 'core/backend/**'
       - 'modules/**/backend/**'
+      - 'shared/contratos/**'
+      - 'sql/**'
       - 'requirements*.txt'
       - '.github/workflows/ci-python.yml'
   pull_request:
@@ -42,16 +44,17 @@ jobs:
           pip install -e modules/sketch/backend
           pip install -e modules/simulacion/backend
           pip install -e modules/menu-log/backend
+          pip install -e modules/compilador/backend
 
       - name: Verificar ausencia de __init__.py (PEP 420)
         run: |
-          python -c "import pathlib; ign = {'venv', '.venv', '.git', 'build', 'dist', '.pytest_cache'}; matches = [p for p in pathlib.Path('.').rglob('__init__.py') if not any(i in p.parts for i in ign)]; print(matches); exit(1 if matches else 0)"
+          python -c "import pathlib; ign = {'.venv', '.git', 'build', 'dist', '.pytest_cache'}; matches = [p for p in pathlib.Path('.').rglob('__init__.py') if not any(i in ign or i.startswith('venv') for i in p.parts)]; print(matches); exit(1 if matches else 0)"
 
       - name: Formato (black)
-        run: black --check core/backend modules/herramientas/backend modules/archivo/backend modules/editor/backend modules/sketch/backend modules/simulacion/backend modules/menu-log/backend
+        run: black --check core/backend modules/herramientas/backend modules/archivo/backend modules/editor/backend modules/sketch/backend modules/simulacion/backend modules/menu-log/backend modules/compilador/backend
 
       - name: Imports (isort)
-        run: isort --check-only core/backend modules/herramientas/backend modules/archivo/backend modules/editor/backend modules/sketch/backend modules/simulacion/backend modules/menu-log/backend
+        run: isort --check-only core/backend modules/herramientas/backend modules/archivo/backend modules/editor/backend modules/sketch/backend modules/simulacion/backend modules/menu-log/backend modules/compilador/backend
 
       - name: Pruebas core
         working-directory: core/backend
@@ -81,6 +84,10 @@ jobs:
         working-directory: modules/simulacion/backend
         run: pytest pruebas/ -v
 
+      - name: Pruebas modulo compilador
+        working-directory: modules/compilador/backend
+        run: pytest pruebas/ -v
+
       - name: Cobertura global backend (>= 70%)
         run: |
-          pytest core/backend/pruebas modules/herramientas/backend/pruebas modules/archivo/backend/pruebas modules/editor/backend/pruebas modules/sketch/backend/pruebas modules/menu-log/backend/pruebas modules/simulacion/backend/pruebas --cov=ide_core --cov=herramientas_backend --cov=archivo_backend --cov=editor_backend --cov=sketch_backend --cov=menu_log_backend --cov=simulacion_backend --cov-fail-under=70
+          pytest core/backend/pruebas modules/herramientas/backend/pruebas modules/archivo/backend/pruebas modules/editor/backend/pruebas modules/sketch/backend/pruebas modules/menu-log/backend/pruebas modules/simulacion/backend/pruebas modules/compilador/backend/pruebas --cov=ide_core --cov=herramientas_backend --cov=archivo_backend --cov=editor_backend --cov=sketch_backend --cov=menu_log_backend --cov=simulacion_backend --cov=compilador_backend --cov-fail-under=70
