@@ -80,6 +80,14 @@ void main() {
     expect(find.byTooltip('Limpiar salida'), findsNothing);
     expect(tester.takeException(), isNull);
 
+    // Probar viewport inferior al minimo (480x320) con escudo de tamano minimo 800x540
+    tester.view.physicalSize = const Size(480, 320);
+    tester.view.devicePixelRatio = 1.0;
+    final registroCompacto = RegistroModulos(construirModulos());
+    await tester.pumpWidget(IdeApp(registro: registroCompacto));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(tester.takeException(), isNull, reason: 'Escudo minimo en 480x320');
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });

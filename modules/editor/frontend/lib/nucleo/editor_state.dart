@@ -60,10 +60,10 @@ class EditorState extends ChangeNotifier {
   bool _sincronizando = false;
   int _ultimaRevisionSincronizada = -1;
 
-  // REQ-018 y REQ-019: Ajuste visual de tamano de fuente
+  // REQ-018 y REQ-019: Ajuste visual de tamano de fuente acotado (evita texto ilegible o desbordes)
   double _tamanioFuente = 14.0;
-  static const double tamanioMinimo = 8.0;
-  static const double tamanioMaximo = 36.0;
+  static const double tamanioMinimo = 10.0;
+  static const double tamanioMaximo = 28.0;
   static const double incrementoPaso = 2.0;
 
   double get tamanioFuente => _tamanioFuente;

@@ -103,6 +103,10 @@ def run_process(
     output_chunks: list[str] = []
     timed_out = False
 
+    popen_kwargs: dict[str, object] = {}
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
     try:
         proc = subprocess.Popen(
             cmd,
@@ -114,6 +118,7 @@ def run_process(
             text=True,
             encoding="utf-8",
             errors="replace",
+            **popen_kwargs,
         )
     except FileNotFoundError as exc:
         return {
@@ -146,11 +151,18 @@ def run_process(
                         capture_output=True,
                         timeout=3,
                         check=False,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
                 if proc.poll() is None:
                     proc.kill()
             except Exception:
                 pass
+            finally:
+                if proc.stdout is not None:
+                    try:
+                        proc.stdout.close()
+                    except Exception:
+                        pass
 
         timer = threading.Timer(timeout_s, _kill_on_timeout)
         timer.daemon = True
@@ -159,25 +171,37 @@ def run_process(
     pending = ""
     try:
         if proc.stdout is not None:
-            while True:
-                chunk = proc.stdout.read(256)
-                if not chunk:
-                    break
-                output_chunks.append(chunk)
-                if on_line is not None:
-                    pending += chunk
-                    parts = re.split(r"\r\n|\n|\r", pending)
-                    pending = parts.pop()
-                    for linea in parts:
-                        limpia = linea.strip()
-                        if limpia:
-                            on_line(limpia)
-        code = proc.wait()
+            try:
+                while True:
+                    chunk = proc.stdout.read(256)
+                    if not chunk:
+                        break
+                    output_chunks.append(chunk)
+                    if on_line is not None:
+                        pending += chunk
+                        parts = re.split(r"\r\n|\n|\r", pending)
+                        pending = parts.pop()
+                        for linea in parts:
+                            limpia = linea.strip()
+                            if limpia:
+                                on_line(limpia)
+            except (ValueError, OSError):
+                if not timed_out:
+                    raise
+        try:
+            code = proc.wait(timeout=2 if timed_out else None)
+        except subprocess.TimeoutExpired:
+            code = -9
         if on_line is not None and pending.strip():
             on_line(pending.strip())
     finally:
         if timer is not None:
             timer.cancel()
+        if proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
 
     return {
         "code": code,

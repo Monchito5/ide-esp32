@@ -457,10 +457,13 @@ def test_concurrencia_locks_compilacion_puerto_y_liberacion_en_error(
 
 
 def test_run_process_timeout_corta_ejecucion():
+    inicio = time.monotonic()
     res = run_process(
         [sys.executable, "-c", "import time; time.sleep(5)"],
         timeout_s=0.25,
         nombre="sleep_test",
     )
+    duracion = time.monotonic() - inicio
     assert res["timed_out"] is True
     assert res["code"] != 0
+    assert duracion < 4.0

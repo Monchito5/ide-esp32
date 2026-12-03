@@ -298,10 +298,14 @@ class _VistaEditorState extends State<VistaEditor> {
                         _botonCompacto(
                           icono: Icons.remove,
                           size: 14,
-                          color: tokens.textoPrimario,
+                          color: state.tamanioFuente > EditorState.tamanioMinimo
+                              ? tokens.textoPrimario
+                              : tokens.textoSecundario.withOpacity(0.45),
                           tooltip: 'Reducir tamaño de fuente (Ctrl+-)',
-                          onPressed: () =>
-                              state.decreaseFontSize(api: widget.api),
+                          onPressed: state.tamanioFuente >
+                                  EditorState.tamanioMinimo
+                              ? () => state.decreaseFontSize(api: widget.api)
+                              : null,
                         ),
                         Text(
                           '${state.tamanioFuente.toInt()} pt',
@@ -313,10 +317,14 @@ class _VistaEditorState extends State<VistaEditor> {
                         _botonCompacto(
                           icono: Icons.add,
                           size: 14,
-                          color: tokens.textoPrimario,
+                          color: state.tamanioFuente < EditorState.tamanioMaximo
+                              ? tokens.textoPrimario
+                              : tokens.textoSecundario.withOpacity(0.45),
                           tooltip: 'Aumentar tamaño de fuente (Ctrl++)',
-                          onPressed: () =>
-                              state.increaseFontSize(api: widget.api),
+                          onPressed: state.tamanioFuente <
+                                  EditorState.tamanioMaximo
+                              ? () => state.increaseFontSize(api: widget.api)
+                              : null,
                         ),
                       ],
                     ),
