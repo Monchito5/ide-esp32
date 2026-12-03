@@ -44,6 +44,31 @@ class _FindReplaceBarState extends State<FindReplaceBar> {
     super.dispose();
   }
 
+  Widget _botonCompacto({
+    required IconData icono,
+    required Color color,
+    required String tooltip,
+    required VoidCallback onPressed,
+    double size = 16,
+  }) {
+    return IconButton(
+      icon: Icon(icono, size: size, color: color),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(
+        minWidth: 24,
+        minHeight: 24,
+      ),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size(24, 24),
+        fixedSize: const Size(24, 24),
+        padding: EdgeInsets.zero,
+      ),
+      tooltip: tooltip,
+      onPressed: onPressed,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final sm = widget.searchManager;
@@ -56,7 +81,7 @@ class _FindReplaceBarState extends State<FindReplaceBar> {
           _findController.text = sm.terminoBusqueda;
         }
         return ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
+          constraints: const BoxConstraints(maxWidth: 480),
           child: Container(
             margin: const EdgeInsets.only(top: 8, right: 16),
             padding: const EdgeInsets.all(8),
@@ -77,19 +102,12 @@ class _FindReplaceBarState extends State<FindReplaceBar> {
               children: [
                 Row(
                   children: [
-                    IconButton(
-                      icon: Icon(
-                        _mostrarReemplazo
-                            ? Icons.keyboard_arrow_down
-                            : Icons.keyboard_arrow_right,
-                        color: tokens.textoSecundario,
-                        size: 18,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 24,
-                        minHeight: 24,
-                      ),
+                    _botonCompacto(
+                      icono: _mostrarReemplazo
+                          ? Icons.keyboard_arrow_down
+                          : Icons.keyboard_arrow_right,
+                      color: tokens.textoSecundario,
+                      size: 18,
                       tooltip: 'Alternar reemplazo',
                       onPressed: () {
                         setState(() => _mostrarReemplazo = !_mostrarReemplazo);
@@ -145,81 +163,41 @@ class _FindReplaceBarState extends State<FindReplaceBar> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    IconButton(
-                      icon: Icon(
-                        Icons.text_format,
-                        size: 16,
-                        color: sm.sensibleMayusculas
-                            ? tokens.primario
-                            : tokens.textoSecundario,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 24,
-                        minHeight: 24,
-                      ),
+                    _botonCompacto(
+                      icono: Icons.text_format,
+                      color: sm.sensibleMayusculas
+                          ? tokens.primario
+                          : tokens.textoSecundario,
                       tooltip: 'Coincidir mayúsculas / minúsculas',
                       onPressed: () {
                         sm.setSensibleMayusculas(!sm.sensibleMayusculas);
                       },
                     ),
-                    IconButton(
-                      icon: Icon(
-                        Icons.space_bar,
-                        size: 16,
-                        color: sm.palabraCompleta
-                            ? tokens.primario
-                            : tokens.textoSecundario,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 24,
-                        minHeight: 24,
-                      ),
+                    _botonCompacto(
+                      icono: Icons.space_bar,
+                      color: sm.palabraCompleta
+                          ? tokens.primario
+                          : tokens.textoSecundario,
                       tooltip: 'Solo palabras completas',
                       onPressed: () {
                         sm.setPalabraCompleta(!sm.palabraCompleta);
                       },
                     ),
-                    IconButton(
-                      icon: Icon(
-                        Icons.arrow_upward,
-                        size: 16,
-                        color: tokens.textoPrimario,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 24,
-                        minHeight: 24,
-                      ),
+                    _botonCompacto(
+                      icono: Icons.arrow_upward,
+                      color: tokens.textoPrimario,
                       tooltip: 'Coincidencia anterior (Shift+F3)',
                       onPressed: sm.findPrevious,
                     ),
-                    IconButton(
-                      icon: Icon(
-                        Icons.arrow_downward,
-                        size: 16,
-                        color: tokens.textoPrimario,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 24,
-                        minHeight: 24,
-                      ),
+                    _botonCompacto(
+                      icono: Icons.arrow_downward,
+                      color: tokens.textoPrimario,
                       tooltip: 'Siguiente coincidencia (F3)',
                       onPressed: sm.findNext,
                     ),
-                    IconButton(
-                      icon: Icon(
-                        Icons.close,
-                        size: 16,
-                        color: tokens.textoSecundario,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 24,
-                        minHeight: 24,
-                      ),
+                    _botonCompacto(
+                      icono: Icons.close,
+                      color: tokens.textoSecundario,
                       tooltip: 'Cerrar (Esc)',
                       onPressed: () => sm.setBarraVisible(false),
                     ),
