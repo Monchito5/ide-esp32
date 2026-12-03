@@ -133,12 +133,17 @@ class ApiArchivo {
   Future<ResultadoApi<Map<String, dynamic>>> guardarComo({
     required String filepath,
     required String content,
+    bool createProjectFolder = false,
   }) async {
     return _ejecutar<Map<String, dynamic>>(
       http.post(
         Uri.parse('$baseUrl/guardar-como'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'filepath': filepath, 'content': content}),
+        body: jsonEncode({
+          'filepath': filepath,
+          'content': content,
+          'create_project_folder': createProjectFolder,
+        }),
       ),
       (d) => d as Map<String, dynamic>,
     );

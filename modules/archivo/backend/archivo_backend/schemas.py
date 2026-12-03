@@ -198,6 +198,10 @@ class CloseSketchRequest(BaseModel):
 class SaveAsRequest(BaseModel):
     filepath: str = Field(..., description="Ruta donde guardar el archivo")
     content: str = Field(..., description="Contenido del archivo")
+    create_project_folder: bool = Field(
+        default=False,
+        description="Si es False, guarda en la ruta exacta elegida por el usuario sin crear subcarpeta adicional",
+    )
 
 
 class ReloadRequest(BaseModel):

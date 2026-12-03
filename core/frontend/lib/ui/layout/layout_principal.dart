@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../../nucleo/acciones_ayuda.dart';
 import '../../nucleo/estado_espacio_trabajo.dart';
 import '../../nucleo/registro_modulos.dart';
+import '../../servicios/servicio_explorador_nativo.dart';
 import '../componentes/dialogos_flasheo.dart';
 import '../componentes/panel_monitor_serie.dart';
 import '../componentes/panel_plotter_serie.dart';
@@ -1065,8 +1066,8 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                       'Guardar',
                       'Guardar como...',
                       'Gestor de Archivos',
-                      'Cerrar',
-                      'Salir',
+                      'Cerrar documento',
+                      'Cerrar aplicación',
                     ],
                   ),
                   _buildMenuButton(
@@ -1837,20 +1838,27 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   }
 
   Future<void> _accionAbrirArchivo() async {
-    final ruta = await _pedirRutaDialogo(
-      titulo: 'Abrir archivo o sketch',
-      etiquetaCampo: 'Ruta del archivo en el servidor',
-      textoInicial: estadoEspacioTrabajoGlobal.rutaArchivoActual ??
-          'sketchbook/blink/main/main.c',
-      etiquetaBoton: 'Abrir',
+    final ruta = await ServicioExploradorNativo.seleccionarArchivoAbrir(
+      context: context,
+      titulo: 'Abrir archivo fuente ESP32',
+      directorioInicial: estadoEspacioTrabajoGlobal.rutaProyecto,
+      dialogoRespaldo: () => _pedirRutaDialogo(
+        titulo: 'Abrir archivo o sketch',
+        etiquetaCampo: 'Ruta del archivo en el servidor',
+        textoInicial: estadoEspacioTrabajoGlobal.rutaArchivoActual ??
+            'sketchbook/blink/main/main.c',
+        etiquetaBoton: 'Abrir',
+      ),
     );
-    if (ruta == null || ruta.isEmpty) return;
+    if (ruta == null || ruta.trim().isEmpty) return;
+    final rutaLimpia = ruta.trim();
+
     try {
       final resp = await http
           .post(
             Uri.parse('$_apiBase/archivo/abrir'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'filepath': ruta}),
+            body: jsonEncode({'filepath': rutaLimpia}),
           )
           .timeout(_timeoutPeticionArchivo);
       if (resp.statusCode == 200) {
@@ -1858,7 +1866,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         if (d['success'] == true) {
           final archivos =
               (d['files'] as List?)?.map((e) => e.toString()).toList() ?? [];
-          final rutaFinal = archivos.isNotEmpty ? archivos.first : ruta;
+          final rutaFinal = archivos.isNotEmpty ? archivos.first : rutaLimpia;
           estadoEspacioTrabajoGlobal.abrirDocumento(
             ruta: rutaFinal,
             contenido: d['content']?.toString() ?? '',
@@ -1867,32 +1875,49 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           _agregarLog(d['result']?.toString() ?? 'Archivo abierto: $rutaFinal');
           return;
         }
-        _agregarLog(
-          'ERROR: ${(d['errors'] as List?)?.join(', ') ?? d['result'] ?? 'No se pudo abrir $ruta'}',
-        );
-      } else {
-        _agregarLog('ERROR HTTP ${resp.statusCode} al abrir $ruta');
       }
-    } catch (e) {
-      _agregarLog('ERROR al abrir archivo: $e');
+    } catch (_) {
+      // Intento de lectura local directa debajo si el backend no responde.
     }
+
+    final contenidoLocal =
+        await ServicioExploradorNativo.leerContenidoRespaldoLocal(rutaLimpia);
+    if (contenidoLocal != null) {
+      estadoEspacioTrabajoGlobal.abrirDocumento(
+        ruta: rutaLimpia,
+        contenido: contenidoLocal,
+      );
+      _navegarADestinoPorId('editor');
+      _agregarLog('Archivo local abierto: $rutaLimpia');
+      return;
+    }
+
+    _agregarLog('ERROR: No se pudo abrir el archivo $rutaLimpia');
   }
 
-  Future<void> _accionGuardarArchivo({bool forzarGuardarComo = false}) async {
+  Future<bool> _accionGuardarArchivo({bool forzarGuardarComo = false}) async {
     final ws = estadoEspacioTrabajoGlobal;
     String? ruta = ws.rutaArchivoActual;
     if (forzarGuardarComo || ruta == null || ruta.trim().isEmpty) {
-      ruta = await _pedirRutaDialogo(
+      ruta = await ServicioExploradorNativo.seleccionarRutaGuardarComo(
+        context: context,
         titulo:
             forzarGuardarComo ? 'Guardar archivo como...' : 'Guardar archivo',
-        etiquetaCampo: 'Ruta destino',
-        textoInicial: ws.rutaArchivoActual ??
-            '${ws.nombreProyecto}/${ws.nombreArchivoActual}',
-        etiquetaBoton: 'Guardar',
+        nombreSugerido: ws.nombreArchivoActual,
+        directorioInicial: ws.rutaProyecto,
+        dialogoRespaldo: () => _pedirRutaDialogo(
+          titulo:
+              forzarGuardarComo ? 'Guardar archivo como...' : 'Guardar archivo',
+          etiquetaCampo: 'Ruta destino',
+          textoInicial: ws.rutaArchivoActual ??
+              '${ws.nombreProyecto}/${ws.nombreArchivoActual}',
+          etiquetaBoton: 'Guardar',
+        ),
       );
-      if (ruta == null || ruta.isEmpty) return;
+      if (ruta == null || ruta.trim().isEmpty) return false;
     }
 
+    final rutaLimpia = ruta.trim();
     final endpoint = forzarGuardarComo ? 'guardar-como' : 'guardar';
     try {
       final resp = await http
@@ -1900,9 +1925,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             Uri.parse('$_apiBase/archivo/$endpoint'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'filepath': ruta,
+              'filepath': rutaLimpia,
               'content': ws.codigoActual,
-              if (!forzarGuardarComo) 'create_project_folder': true,
+              'create_project_folder': !forzarGuardarComo,
             }),
           )
           .timeout(_timeoutPeticionArchivo);
@@ -1911,19 +1936,29 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         if (d['success'] == true) {
           final archivos =
               (d['files'] as List?)?.map((e) => e.toString()).toList() ?? [];
-          ws.marcarGuardado(archivos.isNotEmpty ? archivos.first : ruta);
-          _agregarLog(d['result']?.toString() ?? 'Archivo guardado en $ruta');
-          return;
+          ws.marcarGuardado(archivos.isNotEmpty ? archivos.first : rutaLimpia);
+          _agregarLog(
+              d['result']?.toString() ?? 'Archivo guardado en $rutaLimpia');
+          return true;
         }
-        _agregarLog(
-          'ERROR: ${(d['errors'] as List?)?.join(', ') ?? d['result'] ?? 'No se pudo guardar'}',
-        );
-      } else {
-        _agregarLog('ERROR HTTP ${resp.statusCode} al guardar $ruta');
       }
-    } catch (e) {
-      _agregarLog('ERROR al guardar archivo: $e');
+    } catch (_) {
+      // Intento de escritura local directa debajo si el backend no responde.
     }
+
+    final guardadoLocal =
+        await ServicioExploradorNativo.escribirContenidoRespaldoLocal(
+      rutaLimpia,
+      ws.codigoActual,
+    );
+    if (guardadoLocal) {
+      ws.marcarGuardado(rutaLimpia);
+      _agregarLog('Archivo guardado localmente en $rutaLimpia');
+      return true;
+    }
+
+    _agregarLog('ERROR: No se pudo guardar el archivo en $rutaLimpia');
+    return false;
   }
 
   Future<void> _accionCerrarArchivo() async {
@@ -1944,45 +1979,15 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   }
 
   Future<void> _accionSalirArchivo() async {
-    final ws = estadoEspacioTrabajoGlobal;
-    if (!ws.tieneCambiosSinGuardar) {
-      await _accionCerrarArchivo();
-      _navegarADestinoPorId('editor');
-      _agregarLog('Sesión de trabajo cerrada sin cambios pendientes.');
-      return;
-    }
-    final opcion = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(
-          'Cambios sin guardar',
-          style: TextStyle(fontSize: 15),
-        ),
-        content: Text(
-          'El archivo "${ws.nombreArchivoActual}" tiene cambios sin guardar. ¿Qué deseas hacer?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop('cancelar'),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop('descartar'),
-            child: const Text('Descartar cambios'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop('guardar'),
-            child: const Text('Guardar y cerrar'),
-          ),
-        ],
-      ),
+    final cerrado = await ServicioExploradorNativo.confirmarYCerrarAplicacion(
+      context,
+      workspace: estadoEspacioTrabajoGlobal,
+      guardarCambios: () => _accionGuardarArchivo(),
+      antesDeCerrar: _accionCerrarArchivo,
     );
-    if (!mounted || opcion == null || opcion == 'cancelar') return;
-    if (opcion == 'guardar') {
-      await _accionGuardarArchivo();
+    if (cerrado && mounted) {
+      _agregarLog('Cierre de aplicación solicitado.');
     }
-    await _accionCerrarArchivo();
-    _navegarADestinoPorId('editor');
   }
 
   void _despacharAccionEditor(void Function(AccionesEditorIde) accion) {
@@ -2264,9 +2269,11 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           _navegarADestinoPorId('archivo');
           break;
         case 'Cerrar':
+        case 'Cerrar documento':
           _accionCerrarArchivo();
           break;
         case 'Salir':
+        case 'Cerrar aplicación':
           _accionSalirArchivo();
           break;
         default:

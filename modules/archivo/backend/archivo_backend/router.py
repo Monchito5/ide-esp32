@@ -197,7 +197,11 @@ def endpoint_avanzado_info_sketch(request: Optional[SketchInfoRequest] = None):
 # =============================================================================
 @router.post("/guardar-como", response_model=ArchivoActionResponse)
 def endpoint_guardar_como(request: SaveAsRequest):
-    return archivo_service.save_as_sketch(request.filepath, request.content)
+    return archivo_service.save_as_sketch(
+        request.filepath,
+        request.content,
+        create_project_folder=request.create_project_folder,
+    )
 
 
 @router.post("/recargar", response_model=ArchivoActionResponse)

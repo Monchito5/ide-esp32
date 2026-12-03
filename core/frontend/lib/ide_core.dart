@@ -13,3 +13,4 @@ export 'ui/layout/layout_principal.dart';
 export 'ui/temas/tema_ide.dart';
 export 'ui/temas/tokens_ide.dart';
 export 'servicios/api_core.dart';
+export 'servicios/servicio_explorador_nativo.dart';

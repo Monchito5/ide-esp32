@@ -733,12 +733,17 @@ class ArchivoService:
     # -------------------------------------------------------------------------
     # Metodos de compatibilidad con endpoints previos del monorepo
     # -------------------------------------------------------------------------
-    def save_as_sketch(self, filepath: str, content: str) -> ArchivoActionResponse:
+    def save_as_sketch(
+        self,
+        filepath: str,
+        content: str,
+        create_project_folder: bool = False,
+    ) -> ArchivoActionResponse:
         return self.save_sketch(
             SaveFileRequest(
                 filepath=filepath,
                 content=content,
-                create_project_folder=True,
+                create_project_folder=create_project_folder,
             )
         )
 

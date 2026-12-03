@@ -139,6 +139,23 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     expect(tester.takeException(), isNull);
 
+    // Archivo -> Cerrar aplicacion muestra confirmacion si Auto Formato dejo cambios sin guardar y luego cierra
+    bool cierreSolicitado = false;
+    ServicioExploradorNativo.interceptorCerrarAppPrueba = () async {
+      cierreSolicitado = true;
+      return true;
+    };
+    addTearDown(ServicioExploradorNativo.limpiarHooksPrueba);
+    await tester.tap(find.text('Archivo').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cerrar aplicación'));
+    await tester.pumpAndSettle();
+    if (find.text('Descartar y cerrar').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Descartar y cerrar'));
+      await tester.pumpAndSettle();
+    }
+    expect(cierreSolicitado, isTrue);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });

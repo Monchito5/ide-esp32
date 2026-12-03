@@ -38,9 +38,13 @@ La sincronizacion entre vistas del IDE se centraliza en `EstadoEspacioTrabajoIde
 | Workflow | Cobertura configurada |
 |---|---|
 | `.github/workflows/ci-python.yml` | Dispara tambien ante cambios en `shared/contratos/**` y `sql/**`; verifica 0 `__init__.py`, `black --check`, `isort --check-only`, ejecuta `python tests/editor_tests.py` (con exclusion de directorios `venv*`) y ejecuta `pytest` + `--cov-fail-under=70` sobre los **8** paquetes backend (incluyendo `compilador_backend` y la prueba de timeout `test_run_process_timeout_corta_ejecucion`) |
-| `.github/workflows/ci-dart.yml` | Ejecuta `flutter pub get`, `dart format --output=none --set-exit-if-changed .`, `flutter analyze` en los **10** paquetes Dart/Flutter y `flutter test` en `core-frontend`, `herramientas-frontend`, `editor-frontend`, `ayuda-frontend`, `simulacion-frontend`, `compilador-frontend` e `ide-app` |
+| `.github/workflows/ci-dart.yml` | Ejecuta `flutter pub get`, `dart format --output=none --set-exit-if-changed .`, `flutter analyze` en los **10** paquetes Dart/Flutter y `flutter test` en `core-frontend`, `archivo-frontend`, `herramientas-frontend`, `editor-frontend`, `ayuda-frontend`, `simulacion-frontend`, `compilador-frontend` e `ide-app` |
 
 ## 4. Accesibilidad (WCAG 2.2 AA), Fugas de Memoria y Overflows
+
+- **Integracion nativa de Archivo y cierre real en Win32 (`ide_esp32/sistema_anfitrion`)**:
+  - `apps/ide/windows/runner/{CMakeLists.txt,flutter_window.h,flutter_window.cpp}` expone `IFileOpenDialog` (**Abrir**), `IFileSaveDialog` (**Guardar como** eligiendo carpeta y nombre exacto con filtros `.c`/`.cpp`/`.h`/`.ino`) y `WM_CLOSE` (**Cerrar aplicación**) usando limpieza RAII (`ComGuard`).
+  - `core/frontend/lib/servicios/servicio_explorador_nativo.dart` incorpora bloqueo anti-reentrancia `_dialogoActivo` (Riesgo 4), preservacion de cancelacion nativa, respaldos multiplataforma Web/IO (`explorador_plataforma_{stub,io}.dart`) y confirmacion previa `confirmarYCerrarAplicacion` conectada en `LayoutPrincipal` y `VistaArchivo`, con respaldo exacto en `archivo_backend` (`SaveAsRequest.create_project_folder=False`).
 
 - **Tres temas completos (`Oscuro`, `Claro`, `Alto Contraste`)**:
   - `core/frontend/lib/ui/temas/tokens_ide.dart`: 8 tokens de sintaxis (`sintaxis*`) y `paletaCanalesPlotter` diferenciados por tema.
@@ -74,14 +78,15 @@ La sincronizacion entre vistas del IDE se centraliza en `EstadoEspacioTrabajoIde
   - `PEP420_MATCHES: []`
   - `black --check` e `isort --check-only`: `96` archivos Python conformes (0 cambios pendientes).
   - `python tests/editor_tests.py`: **7/7 pruebas estructurales aprobadas** (`ALL EDITOR TESTS PASSED`).
-  - `pytest` en los **8** paquetes backend: **105/105 pruebas aprobadas** con **73.17%** de cobertura global (`>= 70%`), incluyendo `test_concurrencia_locks_compilacion_puerto_y_liberacion_en_error` y `test_run_process_timeout_corta_ejecucion` (`< 4.0s` con `CREATE_NO_WINDOW` y cierre seguro de `stdout`).
-- **Verificacion Flutter/Dart (tras el ultimo cambio Dart)**:
+  - `pytest` en los **8** paquetes backend: **105/105 pruebas aprobadas** con **73.39%** de cobertura global (`>= 70%`), incluyendo `SaveAsRequest.create_project_folder=False`, `test_concurrencia_locks_compilacion_puerto_y_liberacion_en_error` y `test_run_process_timeout_corta_ejecucion` (`< 4.0s` con `CREATE_NO_WINDOW` y cierre seguro de `stdout`).
+- **Verificacion Flutter/Dart y Compilacion Win32 (tras el ultimo cambio Dart/C++)**:
   - `dart format --output=none --set-exit-if-changed .` + `flutter analyze`: **0 issues** en los **10** paquetes Dart/Flutter.
-  - `flutter test`: **48/48 pruebas aprobadas** (`core/frontend` 1/1, `herramientas` 1/1, `editor` 19/19, `ayuda` 5/5, `simulacion` 10/10, `compilador` 1/1, `apps/ide` 11/11 incluyendo `ux_accesibilidad_overflow_test.dart` en `1280x720`, `1024x600`, `900x560` y `480x320`).
+  - `flutter test`: **49/49 pruebas aprobadas** (`core/frontend` 1/1, `archivo` 1/1 en `vista_archivo_nativo_test.dart`, `herramientas` 1/1, `editor` 19/19, `ayuda` 5/5, `simulacion` 10/10, `compilador` 1/1, `apps/ide` 11/11 incluyendo `ux_accesibilidad_overflow_test.dart` en `1280x720`, `1024x600`, `900x560` y `480x320` más cierre desde menú superior).
+  - `flutter build windows --debug --no-pub`: **PASS**, generando `apps/ide/build/windows/x64/runner/Debug/ide_app.exe` sin errores MSVC `/W4`.
 - **Auditoria de PRs y ramas remotas**:
-  - **PR #8 (`origin/feature/editor-cierre-equipo-rojo`, `95f8470`, 5 commits sobre `develop`)**: integrado en `develop` (commit `2eb737e`), adaptando `_directorio_raiz_permitido()` en `search_controller.py`.
+  - **PR #8 (`origin/feature/editor-cierre-equipo-rojo`, `95f8470`)**: integrado en `develop` (commit `2eb737e`), adaptando `_directorio_raiz_permitido()` en `search_controller.py`.
   - **`origin/feature/modulo-editor-equipo-rojo` (`a2ab3e5`)**: superado por PR #8.
-  - **PR #5 (`feature/modulo-azul-menu-log`) y PR #7 (`archivo-sprint02`)**: ambos ya integrados en `origin/develop` (`git merge-base --is-ancestor` exit `0`); el entorno local no cuenta con `gh` CLI ni autorizacion implicita de borrado de ramas remotas, por lo que su cierre puede hacerse desde GitHub Web o eliminando ambas ramas remotas con aprobacion explicita.
+  - **PR #5 (`feature/modulo-azul-menu-log`) y PR #7 (`archivo-sprint02`)**: **CERRADOS** al eliminar sus ramas remotas en `origin` tras verificar `git merge-base --is-ancestor` en `origin/develop`.
 
 ```powershell
 # Verificacion rapida reproducible de auditoria
@@ -101,4 +106,6 @@ La sincronizacion entre vistas del IDE se centraliza en `EstadoEspacioTrabajoIde
 6. `2eb737e` — `feat(editor): integrate PR #8 config, multi-file search and comment-aware formatter`
 7. `089a1c6` — `fix(compilador,ci): terminate Windows subprocess tree on timeout and add editor CI check`
 8. `d42222b` — `fix(ui): resolve RenderFlex overflows, declutter IDE chrome and wire shell menus`
-9. *(Siguiente slice pendiente de aprobacion)* Endurecimiento residual de subprocesos en Windows, limites minimos/maximos en frontend y animaciones/componentes del simulador.
+9. `68bd0fa` — `fix(compilador,ide): harden Windows timeout pipes and enforce minimum window/viewport/zoom bounds`
+10. `88455dd` — `feat(simulacion): fix component animation overflows and add potentiometer, RGB LED, buzzer and sensors`
+11. *(Siguiente slice pendiente de aprobacion)* Explorador de archivos nativo Windows (`IFileOpenDialog`/`IFileSaveDialog`), cierre limpio `WM_CLOSE`, respaldo multiplataforma y prueba `vista_archivo_nativo_test.dart`.

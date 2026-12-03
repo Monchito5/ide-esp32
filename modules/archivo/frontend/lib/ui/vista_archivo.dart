@@ -138,74 +138,123 @@ class _VistaArchivoState extends State<VistaArchivo> {
 
   Future<void> _accionAbrirArchivo([String? rutaDirecta]) async {
     final ruta = rutaDirecta ??
-        await _pedirTexto(
+        await ServicioExploradorNativo.seleccionarArchivoAbrir(
+          context: context,
           titulo: 'Abrir archivo fuente',
-          etiqueta: 'Ruta del archivo (.c, .cpp, .h, .ino)',
-          sugerencia: r'C:\proyectos\mi_sketch\main\main.c',
-          valorInicial: _workspace.rutaArchivoActual ?? '',
+          directorioInicial: _workspace.rutaProyecto,
+          dialogoRespaldo: () => _pedirTexto(
+            titulo: 'Abrir archivo fuente',
+            etiqueta: 'Ruta del archivo (.c, .cpp, .h, .ino)',
+            sugerencia: r'C:\proyectos\mi_sketch\main\main.c',
+            valorInicial: _workspace.rutaArchivoActual ?? '',
+          ),
         );
     if (ruta == null || ruta.trim().isEmpty) return;
 
-    final r = await widget.api.abrirArchivo(filepath: ruta.trim());
+    final rutaLimpia = ruta.trim();
+    final r = await widget.api.abrirArchivo(filepath: rutaLimpia);
     if (!mounted) return;
-    if (!r.ok || r.data?['success'] == false) {
-      final err =
-          r.data?['errors'] is List && (r.data!['errors'] as List).isNotEmpty
-              ? (r.data!['errors'] as List).join(', ')
-              : (r.error ?? r.data?['result'] ?? 'No se pudo abrir el archivo');
-      _mostrarSnack('Abrir archivo: $err', esError: true);
+    if (r.ok && r.data?['success'] != false) {
+      final contenido = r.data?['content']?.toString() ?? '';
+      final archivos = (r.data?['files'] as List?) ?? const [];
+      final rutaResuelta =
+          archivos.isNotEmpty ? archivos.first.toString() : rutaLimpia;
+
+      _workspace.abrirDocumento(ruta: rutaResuelta, contenido: contenido);
+      _workspace.registrarLog('Archivo cargado en Editor: $rutaResuelta');
+      await _cargarSubmenus();
+      if (!mounted) return;
+      _workspace.navegarA('editor');
+      _mostrarSnack('Archivo cargado en el Editor.');
       return;
     }
 
-    final contenido = r.data?['content']?.toString() ?? '';
-    final archivos = (r.data?['files'] as List?) ?? const [];
-    final rutaResuelta =
-        archivos.isNotEmpty ? archivos.first.toString() : ruta.trim();
-
-    _workspace.abrirDocumento(ruta: rutaResuelta, contenido: contenido);
-    _workspace.registrarLog('Archivo cargado en Editor: $rutaResuelta');
-    await _cargarSubmenus();
+    final contenidoLocal =
+        await ServicioExploradorNativo.leerContenidoRespaldoLocal(rutaLimpia);
     if (!mounted) return;
-    _workspace.navegarA('editor');
-    _mostrarSnack('Archivo cargado en el Editor.');
+    if (contenidoLocal != null) {
+      _workspace.abrirDocumento(ruta: rutaLimpia, contenido: contenidoLocal);
+      _workspace.registrarLog('Archivo local cargado en Editor: $rutaLimpia');
+      _workspace.navegarA('editor');
+      _mostrarSnack('Archivo local cargado en el Editor.');
+      return;
+    }
+
+    final err =
+        r.data?['errors'] is List && (r.data!['errors'] as List).isNotEmpty
+            ? (r.data!['errors'] as List).join(', ')
+            : (r.error ?? r.data?['result'] ?? 'No se pudo abrir el archivo');
+    _mostrarSnack('Abrir archivo: $err', esError: true);
   }
 
-  Future<void> _accionGuardar({bool forzarGuardarComo = false}) async {
+  Future<bool> _accionGuardar({bool forzarGuardarComo = false}) async {
     String? ruta = _workspace.rutaArchivoActual;
     if (forzarGuardarComo || ruta == null || ruta.trim().isEmpty) {
-      ruta = await _pedirTexto(
+      ruta = await ServicioExploradorNativo.seleccionarRutaGuardarComo(
+        context: context,
         titulo: forzarGuardarComo ? 'Guardar como' : 'Guardar archivo',
-        etiqueta: 'Ruta destino del archivo',
-        sugerencia: r'datos\sketchbook\mi_proyecto\main.c',
-        valorInicial: _workspace.rutaArchivoActual ??
-            'datos/sketchbook/${_workspace.nombreProyecto}/${_workspace.nombreArchivoActual}',
+        nombreSugerido: _workspace.nombreArchivoActual,
+        directorioInicial: _workspace.rutaProyecto,
+        dialogoRespaldo: () => _pedirTexto(
+          titulo: forzarGuardarComo ? 'Guardar como' : 'Guardar archivo',
+          etiqueta: 'Ruta destino del archivo',
+          sugerencia: r'datos\sketchbook\mi_proyecto\main.c',
+          valorInicial: _workspace.rutaArchivoActual ??
+              'datos/sketchbook/${_workspace.nombreProyecto}/${_workspace.nombreArchivoActual}',
+        ),
       );
-      if (ruta == null || ruta.trim().isEmpty) return;
+      if (ruta == null || ruta.trim().isEmpty) return false;
     }
 
+    final rutaLimpia = ruta.trim();
     final r = forzarGuardarComo
         ? await widget.api.guardarComo(
-            filepath: ruta.trim(),
+            filepath: rutaLimpia,
             content: _workspace.codigoActual,
+            createProjectFolder: false,
           )
         : await widget.api.guardarArchivo(
-            filepath: ruta.trim(),
+            filepath: rutaLimpia,
             content: _workspace.codigoActual,
           );
-    if (!mounted) return;
-    if (!r.ok || r.data?['success'] == false) {
-      _mostrarSnack(
-        'Error al guardar: ${r.error ?? r.data?['result'] ?? 'desconocido'}',
-        esError: true,
-      );
-      return;
+    if (!mounted) return false;
+    if (r.ok && r.data?['success'] != false) {
+      final files = (r.data?['files'] as List?) ?? const [];
+      final rutaFinal = files.isNotEmpty ? files.first.toString() : rutaLimpia;
+      _workspace.marcarGuardado(rutaFinal);
+      _workspace.registrarLog('Archivo guardado en: $rutaFinal');
+      _mostrarSnack('Guardado: ${rutaFinal.split(RegExp(r'[\\/]')).last}');
+      await _cargarSubmenus();
+      return true;
     }
-    final files = (r.data?['files'] as List?) ?? const [];
-    final rutaFinal = files.isNotEmpty ? files.first.toString() : ruta.trim();
-    _workspace.marcarGuardado(rutaFinal);
-    _workspace.registrarLog('Archivo guardado en: $rutaFinal');
-    _mostrarSnack('Guardado: ${rutaFinal.split(RegExp(r'[\\/]')).last}');
-    await _cargarSubmenus();
+
+    final guardadoLocal =
+        await ServicioExploradorNativo.escribirContenidoRespaldoLocal(
+      rutaLimpia,
+      _workspace.codigoActual,
+    );
+    if (!mounted) return false;
+    if (guardadoLocal) {
+      _workspace.marcarGuardado(rutaLimpia);
+      _workspace.registrarLog('Archivo guardado localmente en: $rutaLimpia');
+      _mostrarSnack('Guardado: ${rutaLimpia.split(RegExp(r'[\\/]')).last}');
+      return true;
+    }
+
+    _mostrarSnack(
+      'Error al guardar: ${r.error ?? r.data?['result'] ?? 'desconocido'}',
+      esError: true,
+    );
+    return false;
+  }
+
+  Future<void> _accionCerrarAplicacion() async {
+    await ServicioExploradorNativo.confirmarYCerrarAplicacion(
+      context,
+      workspace: _workspace,
+      guardarCambios: () => _accionGuardar(),
+      antesDeCerrar: _accionCerrar,
+    );
   }
 
   Future<void> _accionNuevoArchivoEnProyecto() async {
@@ -358,15 +407,20 @@ class _VistaArchivoState extends State<VistaArchivo> {
                             label: const Text('Guardar'),
                           ),
                           ElevatedButton.icon(
-                            onPressed: _accionNuevoArchivoEnProyecto,
-                            icon: const Icon(Icons.note_add, size: 16),
-                            label: const Text('Nuevo archivo en proyecto'),
+                            key: const Key('archivo_btn_guardar_como'),
+                            onPressed: () =>
+                                _accionGuardar(forzarGuardarComo: true),
+                            icon: const Icon(Icons.save_as, size: 16),
+                            label: const Text('Guardar como...'),
                           ),
                           PopupMenuButton<String>(
                             key: const Key('archivo_menu_mas'),
                             tooltip: 'Más acciones sobre el archivo',
                             onSelected: (accion) async {
                               switch (accion) {
+                                case 'nuevo_en_proyecto':
+                                  await _accionNuevoArchivoEnProyecto();
+                                  break;
                                 case 'guardar_como':
                                   await _accionGuardar(forzarGuardarComo: true);
                                   break;
@@ -388,9 +442,16 @@ class _VistaArchivoState extends State<VistaArchivo> {
                                 case 'cerrar':
                                   await _accionCerrar();
                                   break;
+                                case 'cerrar_app':
+                                  await _accionCerrarAplicacion();
+                                  break;
                               }
                             },
                             itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'nuevo_en_proyecto',
+                                child: Text('Nuevo archivo en proyecto'),
+                              ),
                               PopupMenuItem(
                                 value: 'guardar_como',
                                 child: Text('Guardar como...'),
@@ -412,6 +473,10 @@ class _VistaArchivoState extends State<VistaArchivo> {
                                 value: 'cerrar',
                                 child: Text('Cerrar documento'),
                               ),
+                              PopupMenuItem(
+                                value: 'cerrar_app',
+                                child: Text('Cerrar aplicación'),
+                              ),
                             ],
                             child: IgnorePointer(
                               child: OutlinedButton.icon(
@@ -420,6 +485,12 @@ class _VistaArchivoState extends State<VistaArchivo> {
                                 label: const Text('Más acciones'),
                               ),
                             ),
+                          ),
+                          OutlinedButton.icon(
+                            key: const Key('archivo_btn_cerrar_app'),
+                            onPressed: _accionCerrarAplicacion,
+                            icon: const Icon(Icons.exit_to_app, size: 16),
+                            label: const Text('Cerrar aplicación'),
                           ),
                         ],
                       ),

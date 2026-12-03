@@ -274,3 +274,49 @@ class TestArchivoServiceAndRouter(unittest.TestCase):
             r_sub = client.get("/api/v1/archivo/submenus")
             self.assertEqual(r_sub.status_code, 200)
             self.assertIn("libraries_path", r_sub.json()["metadata"])
+
+            # Guardar como en ruta exacta del explorador nativo y reabrir via HTTP
+            from archivo_backend.router import archivo_service
+
+            cfg_file = Path(archivo_service.config_manager.config_path)
+            cfg_backup = cfg_file.read_bytes() if cfg_file.is_file() else None
+            try:
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    destino_ino = Path(tmpdir) / "MiArchivoElegido.ino"
+                    r_save_ino = client.post(
+                        "/api/v1/archivo/guardar-como",
+                        json={
+                            "filepath": str(destino_ino),
+                            "content": "// exact ino\n",
+                        },
+                    )
+                    self.assertEqual(r_save_ino.status_code, 200)
+                    body_ino = r_save_ino.json()
+                    self.assertTrue(body_ino["success"])
+                    self.assertTrue(destino_ino.is_file())
+                    self.assertEqual(body_ino["files"][0], os.path.abspath(destino_ino))
+
+                    destino_c = Path(tmpdir) / "mi_main.c"
+                    r_save_c = client.post(
+                        "/api/v1/archivo/guardar-como",
+                        json={
+                            "filepath": str(destino_c),
+                            "content": "void app_main(void) {}\n",
+                        },
+                    )
+                    self.assertEqual(r_save_c.status_code, 200)
+                    self.assertTrue(r_save_c.json()["success"])
+                    self.assertTrue(destino_c.is_file())
+
+                    r_open = client.post(
+                        "/api/v1/archivo/abrir",
+                        json={"filepath": str(destino_c)},
+                    )
+                    self.assertEqual(r_open.status_code, 200)
+                    self.assertTrue(r_open.json()["success"])
+                    self.assertIn("app_main", r_open.json()["content"])
+            finally:
+                if cfg_backup is not None:
+                    cfg_file.write_bytes(cfg_backup)
+                    archivo_service.config_manager.load_config()
+                archivo_service.current_file = None
