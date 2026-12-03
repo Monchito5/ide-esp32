@@ -8,6 +8,7 @@ import 'package:ide_core/ide_core.dart';
 
 import '../../api_simulacion.dart';
 import '../../catalogo/catalogo_partes.dart';
+import '../../dominio/analizador_codigo_simulador.dart';
 import '../../dominio/comandos/historial_edicion.dart';
 import '../../dominio/constructor_redes.dart';
 import '../../dominio/diagrama.dart';
@@ -15,6 +16,8 @@ import '../../dominio/validacion/reglas_electricas.dart';
 import '../../formato/formato_wokwi.dart';
 import '../../sesion/estado_senales.dart';
 import '../lienzo/lienzo_circuito.dart';
+
+const String kFirmwareCodigoEditor = 'sketch_editor';
 
 enum HerramientaLienzo {
   seleccionar,
@@ -30,18 +33,22 @@ enum EstadoEjecucionSimulador {
   detenido,
 }
 
-/// Pantalla principal del Simulador de Circuitos ESP32 (Corte A / F1 — Secciones 5 y 6).
+/// Pantalla principal del Simulador de Circuitos ESP32.
 class SimulacionScreen extends StatefulWidget {
   const SimulacionScreen({
     super.key,
     required this.api,
     this.diagramaInicial,
     this.apiBaseUrl = 'http://127.0.0.1:8765/api/v1',
+    this.espacioTrabajo,
+    this.usarCodigoEditorPorDefecto = false,
   });
 
   final ApiSimulacion api;
   final Diagrama? diagramaInicial;
   final String apiBaseUrl;
+  final EstadoEspacioTrabajoIde? espacioTrabajo;
+  final bool usarCodigoEditorPorDefecto;
 
   @override
   State<SimulacionScreen> createState() => _SimulacionScreenState();
@@ -66,6 +73,9 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   final EstadoSenales _estadoSenales = EstadoSenales();
   final TransformationController _vistaCtrl = TransformationController();
   final TextEditingController _buscarParteCtrl = TextEditingController();
+  late final EstadoEspacioTrabajoIde _workspace;
+  late final TextEditingController _codigoSketchCtrl;
+  late PerfilCodigoSimulador _perfilCodigo;
 
   HerramientaLienzo _herramienta = HerramientaLienzo.seleccionar;
   EstadoEjecucionSimulador _estadoEjecucion = EstadoEjecucionSimulador.listo;
@@ -79,6 +89,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   bool _mostrarPaleta = true;
   bool _mostrarInspector = true;
   bool _mostrarDockInferior = true;
+  bool _mostrarCodigoVivo = false;
   int _tabInspector = 0;
   int _tabDockInferior = 0;
 
@@ -91,15 +102,12 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
 
   // Estado dinamico de pines MCU y pulsadores
   final Map<String, NivelSenal> _pinesMcuActivos = <String, NivelSenal>{
-    'esp:GPIO2': NivelSenal.bajo,
-    'esp:GPIO4': NivelSenal.bajo,
-    'esp:GPIO5': NivelSenal.bajo,
-    'esp:GPIO12': NivelSenal.bajo,
-    'esp:GPIO13': NivelSenal.bajo,
+    for (final pin in CatalogoPartes.placaEsp32DevKit.pines)
+      if (pin.nombre.startsWith('GPIO')) 'esp:${pin.nombre}': NivelSenal.bajo,
   };
   final Set<String> _pulsadoresPresionados = <String>{};
   final List<String> _registroEventos = <String>[
-    'Simulador de circuitos ESP32 inicializado (formato compatible Wokwi diagram.json).',
+    'Simulador listo.',
   ];
 
   double _dragStartLeft = 0.0;
@@ -109,12 +117,63 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   @override
   void initState() {
     super.initState();
-    _diagrama = widget.diagramaInicial ?? PlantillasCircuito.parpadeoLed();
+    _workspace = widget.espacioTrabajo ?? estadoEspacioTrabajoGlobal;
+    _codigoSketchCtrl = TextEditingController(text: _workspace.codigoActual);
+    _perfilCodigo = AnalizadorCodigoSimulador.analizar(_workspace.codigoActual);
+    _workspace.addListener(_alCambiarCodigoWorkspace);
+
+    if (widget.diagramaInicial != null) {
+      _diagrama = widget.diagramaInicial!;
+    } else if (widget.usarCodigoEditorPorDefecto) {
+      _diagrama = PlantillasCircuito.parpadeoLed().copyWith(
+        firmware: kFirmwareCodigoEditor,
+      );
+    } else {
+      _diagrama = PlantillasCircuito.parpadeoLed();
+    }
     _estadoEjecucion = _diagrama.firmware.trim().isEmpty
         ? EstadoEjecucionSimulador.sinFirmware
         : EstadoEjecucionSimulador.listo;
     _inicializarAnalogicosDesdeDiagrama();
     _recalcularSenales();
+  }
+
+  void _alCambiarCodigoWorkspace() {
+    if (!mounted) return;
+    final codigo = _workspace.codigoActual;
+    if (_codigoSketchCtrl.text != codigo) {
+      _codigoSketchCtrl.value = TextEditingValue(
+        text: codigo,
+        selection: TextSelection.collapsed(offset: codigo.length),
+      );
+    }
+    _perfilCodigo = AnalizadorCodigoSimulador.analizar(codigo);
+    if (_diagrama.firmware == kFirmwareCodigoEditor &&
+        _estadoEjecucion == EstadoEjecucionSimulador.ejecutando) {
+      _aplicarPerfilCodigoAPines(inicializar: true);
+      _recalcularSenales();
+    }
+  }
+
+  void _aplicarPerfilCodigoAPines({bool inicializar = false}) {
+    for (final entry in _perfilCodigo.nivelesFijos.entries) {
+      final clave = 'esp:GPIO${entry.key}';
+      _pinesMcuActivos[clave] = entry.value ? NivelSenal.alto : NivelSenal.bajo;
+    }
+    for (final pin in _perfilCodigo.pwmPorPin.keys) {
+      _pinesMcuActivos['esp:GPIO$pin'] = NivelSenal.alto;
+    }
+    if (inicializar) {
+      if (_perfilCodigo.pinesParpadeo.isNotEmpty) {
+        for (final pin in _perfilCodigo.pinesParpadeo) {
+          _pinesMcuActivos['esp:GPIO$pin'] = NivelSenal.alto;
+        }
+      } else if (_perfilCodigo.nivelesFijos.isEmpty &&
+          _perfilCodigo.pwmPorPin.isEmpty &&
+          !_perfilCodigo.usaCondicionEntrada) {
+        _pinesMcuActivos['esp:GPIO2'] = NivelSenal.alto;
+      }
+    }
   }
 
   void _inicializarAnalogicosDesdeDiagrama() {
@@ -129,10 +188,12 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   @override
   void dispose() {
     _timerRelojSimulacion?.cancel();
+    _workspace.removeListener(_alCambiarCodigoWorkspace);
     _tiempoSimuladoNotifier.dispose();
     _estadoSenales.dispose();
     _vistaCtrl.dispose();
     _buscarParteCtrl.dispose();
+    _codigoSketchCtrl.dispose();
     super.dispose();
   }
 
@@ -161,7 +222,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
       _diagrama = _historial.deshacer(_diagrama);
     });
     _recalcularSenales();
-    _registrarLog('Deshacer aplicado.');
+    _registrarLog('Deshacer.');
   }
 
   void _rehacer() {
@@ -170,7 +231,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
       _diagrama = _historial.rehacer(_diagrama);
     });
     _recalcularSenales();
-    _registrarLog('Rehacer aplicado.');
+    _registrarLog('Rehacer.');
   }
 
   void _recalcularSenales() {
@@ -193,26 +254,60 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
 
     final ciclosMcu = <String, double>{};
     if (_estadoEjecucion == EstadoEjecucionSimulador.ejecutando) {
-      final pots =
-          _diagrama.partes.where((p) => p.tipo == 'ide-potentiometer').toList();
-      if (pots.isNotEmpty) {
-        final pot = pots.first;
-        final defPct = double.tryParse(pot.attrs['posicion'] ?? '50') ?? 50.0;
-        final pos =
-            _estadoSenales.valorAnalogico(pot.id, defecto: defPct / 100.0);
-        ciclosMcu['esp:GPIO2'] = pos;
-        ciclosMcu['esp:GPIO4'] = pos;
-        ciclosMcu['esp:GPIO5'] = pos;
-        if (_diagrama.firmware == 'adc_pot_esp32s3.bin') {
-          _pinesMcuActivos['esp:GPIO2'] =
-              pos >= 0.15 ? NivelSenal.alto : NivelSenal.bajo;
-          _pinesMcuActivos['esp:GPIO5'] =
-              pos >= 0.5 ? NivelSenal.alto : NivelSenal.bajo;
+      if (_diagrama.firmware == kFirmwareCodigoEditor) {
+        for (final entry in _perfilCodigo.pwmPorPin.entries) {
+          ciclosMcu['esp:GPIO${entry.key}'] = entry.value;
         }
-      } else if (_diagrama.firmware == 'pwm_fade_esp32s3.bin') {
-        final fase = ((_tiempoSimuladoSeg * 2).round() % 4 + 1) * 0.25;
-        ciclosMcu['esp:GPIO2'] = fase;
-        ciclosMcu['esp:GPIO4'] = (1.25 - fase).clamp(0.25, 1.0);
+        if (_perfilCodigo.usaCondicionEntrada) {
+          final activo = _pulsadoresPresionados.isNotEmpty;
+          final objetivos = _perfilCodigo.pinesSalida.isNotEmpty
+              ? _perfilCodigo.pinesSalida
+              : const <int>{2};
+          for (final pin in objetivos) {
+            _pinesMcuActivos['esp:GPIO$pin'] =
+                activo ? NivelSenal.alto : NivelSenal.bajo;
+          }
+        }
+        final pots = _diagrama.partes
+            .where((p) => p.tipo == 'ide-potentiometer')
+            .toList();
+        if (pots.isNotEmpty && _perfilCodigo.usaAdc) {
+          final pot = pots.first;
+          final defPct = double.tryParse(pot.attrs['posicion'] ?? '50') ?? 50.0;
+          final pos =
+              _estadoSenales.valorAnalogico(pot.id, defecto: defPct / 100.0);
+          final objetivos = _perfilCodigo.pinesSalida.isNotEmpty
+              ? _perfilCodigo.pinesSalida
+              : const <int>{2, 5};
+          for (final pin in objetivos) {
+            ciclosMcu['esp:GPIO$pin'] = pos;
+            _pinesMcuActivos['esp:GPIO$pin'] =
+                pos >= 0.2 ? NivelSenal.alto : NivelSenal.bajo;
+          }
+        }
+      } else {
+        final pots = _diagrama.partes
+            .where((p) => p.tipo == 'ide-potentiometer')
+            .toList();
+        if (pots.isNotEmpty) {
+          final pot = pots.first;
+          final defPct = double.tryParse(pot.attrs['posicion'] ?? '50') ?? 50.0;
+          final pos =
+              _estadoSenales.valorAnalogico(pot.id, defecto: defPct / 100.0);
+          ciclosMcu['esp:GPIO2'] = pos;
+          ciclosMcu['esp:GPIO4'] = pos;
+          ciclosMcu['esp:GPIO5'] = pos;
+          if (_diagrama.firmware == 'adc_pot_esp32s3.bin') {
+            _pinesMcuActivos['esp:GPIO2'] =
+                pos >= 0.15 ? NivelSenal.alto : NivelSenal.bajo;
+            _pinesMcuActivos['esp:GPIO5'] =
+                pos >= 0.5 ? NivelSenal.alto : NivelSenal.bajo;
+          }
+        } else if (_diagrama.firmware == 'pwm_fade_esp32s3.bin') {
+          final fase = ((_tiempoSimuladoSeg * 2).round() % 4 + 1) * 0.25;
+          ciclosMcu['esp:GPIO2'] = fase;
+          ciclosMcu['esp:GPIO4'] = (1.25 - fase).clamp(0.25, 1.0);
+        }
       }
     }
 
@@ -227,17 +322,27 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   void _iniciarSimulacion() {
     if (_diagrama.firmware.trim().isEmpty) return;
     _timerRelojSimulacion?.cancel();
+    _perfilCodigo = AnalizadorCodigoSimulador.analizar(_workspace.codigoActual);
     setState(() {
       _estadoEjecucion = EstadoEjecucionSimulador.ejecutando;
-      _pinesMcuActivos['esp:GPIO2'] = NivelSenal.alto;
-      if (_diagrama.firmware == 'pwm_fade_esp32s3.bin') {
-        _pinesMcuActivos['esp:GPIO4'] = NivelSenal.alto;
+      _pinesMcuActivos.updateAll((_, __) => NivelSenal.bajo);
+      if (_diagrama.firmware == kFirmwareCodigoEditor) {
+        _aplicarPerfilCodigoAPines(inicializar: true);
+      } else {
+        _pinesMcuActivos['esp:GPIO2'] = NivelSenal.alto;
+        if (_diagrama.firmware == 'pwm_fade_esp32s3.bin') {
+          _pinesMcuActivos['esp:GPIO4'] = NivelSenal.alto;
+        }
       }
     });
     _recalcularSenales();
-    _registrarLog(
-      'Simulación iniciada con firmware "${_diagrama.firmware}" (${_diagrama.velocidad}x).',
-    );
+    _registrarLog('Simulación iniciada.');
+    if (_diagrama.firmware == kFirmwareCodigoEditor) {
+      for (final msg in _perfilCodigo.mensajesInicio) {
+        _registrarLog('Serial: $msg');
+        _workspace.registrarLog(msg);
+      }
+    }
 
     // Sincronizar sesion en backend de forma no bloqueante
     unawaited(
@@ -248,13 +353,30 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
       }),
     );
 
-    _timerRelojSimulacion =
-        Timer.periodic(const Duration(milliseconds: 500), (_) {
+    final pasoMs = _diagrama.firmware == kFirmwareCodigoEditor
+        ? (_perfilCodigo.intervaloMs / _diagrama.velocidad)
+            .round()
+            .clamp(100, 5000)
+        : 500;
+    final pasoSeg = pasoMs / 1000.0;
+
+    _timerRelojSimulacion = Timer.periodic(Duration(milliseconds: pasoMs), (_) {
       if (!mounted || _estadoEjecucion != EstadoEjecucionSimulador.ejecutando) {
         return;
       }
-      _tiempoSimuladoSeg += 0.5 * _diagrama.velocidad;
-      if (_diagrama.firmware == 'pwm_fade_esp32s3.bin' ||
+      _tiempoSimuladoSeg += pasoSeg * _diagrama.velocidad;
+      if (_diagrama.firmware == kFirmwareCodigoEditor) {
+        _aplicarPerfilCodigoAPines();
+        for (final pin in _perfilCodigo.pinesParpadeo) {
+          final ep = 'esp:GPIO$pin';
+          final actual = _pinesMcuActivos[ep] ?? NivelSenal.bajo;
+          _pinesMcuActivos[ep] =
+              actual == NivelSenal.alto ? NivelSenal.bajo : NivelSenal.alto;
+        }
+        for (final msg in _perfilCodigo.mensajesCiclo) {
+          _registrarLog('Serial: $msg');
+        }
+      } else if (_diagrama.firmware == 'pwm_fade_esp32s3.bin' ||
           _diagrama.firmware == 'adc_pot_esp32s3.bin') {
         if (_diagrama.firmware == 'pwm_fade_esp32s3.bin') {
           _pinesMcuActivos['esp:GPIO2'] = NivelSenal.alto;
@@ -612,6 +734,19 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                               pinesCorto: pinesCorto,
                             ),
                           ),
+                          if (_mostrarCodigoVivo && constraints.maxWidth >= 680)
+                            SizedBox(
+                              width: 260,
+                              child: _construirPanelCodigoVivo(
+                                tokens,
+                                enEjecucion: enEjecucion,
+                              ),
+                            ),
+                          if (_mostrarCodigoVivo && constraints.maxWidth >= 680)
+                            VerticalDivider(
+                              width: 1,
+                              color: tokens.bordeControl.withOpacity(0.4),
+                            ),
                           if (mostrarInspectorFijo)
                             VerticalDivider(
                               width: 1,
@@ -716,6 +851,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
             DropdownButton<String>(
               key: const Key('sim_dropdown_firmware'),
               value: <String>[
+                kFirmwareCodigoEditor,
                 'blink_esp32s3.bin',
                 'button_led_esp32s3.bin',
                 'pwm_fade_esp32s3.bin',
@@ -723,11 +859,15 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                 '',
               ].contains(_diagrama.firmware)
                   ? _diagrama.firmware
-                  : 'blink_esp32s3.bin',
+                  : kFirmwareCodigoEditor,
               isDense: true,
               dropdownColor: tokens.superficieElevada,
               style: TextStyle(color: tokens.textoPrimario, fontSize: 12),
               items: const [
+                DropdownMenuItem(
+                  value: kFirmwareCodigoEditor,
+                  child: Text('Firmware: Código del Sketch'),
+                ),
                 DropdownMenuItem(
                   value: 'blink_esp32s3.bin',
                   child: Text('Firmware: blink_esp32s3.bin'),
@@ -822,6 +962,27 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                 label: const Text('Plantillas', style: TextStyle(fontSize: 11)),
                 visualDensity: VisualDensity.compact,
               ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('sim_btn_codigo_vivo'),
+              onPressed: () =>
+                  setState(() => _mostrarCodigoVivo = !_mostrarCodigoVivo),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                side: BorderSide(
+                  color: _mostrarCodigoVivo
+                      ? tokens.primario
+                      : tokens.bordeControl,
+                ),
+              ),
+              icon: Icon(
+                Icons.edit_note,
+                size: 16,
+                color: _mostrarCodigoVivo
+                    ? tokens.primario
+                    : tokens.textoSecundario,
+              ),
+              label: const Text('Código', style: TextStyle(fontSize: 12)),
             ),
             OutlinedButton.icon(
               key: const Key('sim_btn_wokwi_json'),
@@ -1306,6 +1467,18 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                                   _pinesMcuActivos['esp:GPIO2'] = activo
                                       ? NivelSenal.alto
                                       : NivelSenal.bajo;
+                                } else if (_diagrama.firmware ==
+                                        kFirmwareCodigoEditor &&
+                                    _perfilCodigo.usaCondicionEntrada) {
+                                  final objetivos =
+                                      _perfilCodigo.pinesSalida.isNotEmpty
+                                          ? _perfilCodigo.pinesSalida
+                                          : const <int>{2};
+                                  for (final pin in objetivos) {
+                                    _pinesMcuActivos['esp:GPIO$pin'] = activo
+                                        ? NivelSenal.alto
+                                        : NivelSenal.bajo;
+                                  }
                                 }
                                 _registroEventos.add(
                                   '[t=${_tiempoSimuladoSeg.toStringAsFixed(1)}s] Pulsador ${parte.id}: ${activo ? "PRESIONADO (1)" : "LIBERADO (0)"}',
@@ -1382,6 +1555,97 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _construirPanelCodigoVivo(
+    TokensIde tokens, {
+    required bool enEjecucion,
+  }) {
+    return Container(
+      key: const Key('sim_panel_codigo_vivo'),
+      color: tokens.superficie,
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.code, size: 15, color: tokens.primario),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Código del Sketch',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: tokens.textoPrimario,
+                  ),
+                ),
+              ),
+              FilledButton(
+                key: const Key('sim_btn_aplicar_codigo'),
+                onPressed: () {
+                  _workspace.actualizarCodigo(_codigoSketchCtrl.text);
+                  setState(() {
+                    _diagrama =
+                        _diagrama.copyWith(firmware: kFirmwareCodigoEditor);
+                    _perfilCodigo = AnalizadorCodigoSimulador.analizar(
+                      _codigoSketchCtrl.text,
+                    );
+                    if (_estadoEjecucion ==
+                        EstadoEjecucionSimulador.sinFirmware) {
+                      _estadoEjecucion = EstadoEjecucionSimulador.listo;
+                    }
+                  });
+                  if (enEjecucion) {
+                    _iniciarSimulacion();
+                  } else {
+                    _registrarLog('Código aplicado al simulador.');
+                  }
+                },
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                ),
+                child: const Text('Aplicar', style: TextStyle(fontSize: 11)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                color: tokens.fondo,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: tokens.bordeControl),
+              ),
+              padding: const EdgeInsets.all(6),
+              child: TextField(
+                key: const Key('sim_editor_codigo_input'),
+                controller: _codigoSketchCtrl,
+                maxLines: null,
+                expands: true,
+                textAlignVertical: TextAlignVertical.top,
+                style: TemaIde.estiloTabular(
+                  fontSize: 11.5,
+                  color: tokens.textoPrimario,
+                ),
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                onChanged: (valor) {
+                  _workspace.actualizarCodigo(valor);
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

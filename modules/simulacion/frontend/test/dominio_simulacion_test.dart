@@ -509,5 +509,61 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     });
+
+    testWidgets(
+        'Puente Código Sketch -> Simulador actualiza GPIO y panel de código en vivo',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const codigo = '''
+#define LED_VERDE 5
+void app_main(void) {
+  gpio_set_level(LED_VERDE, 1);
+  printf("GPIO5 encendido\\n");
+  while (1) {
+    vTaskDelay(pdMS_TO_TICKS(250));
+  }
+}
+''';
+      final perfil = AnalizadorCodigoSimulador.analizar(codigo);
+      expect(perfil.pinesSalida, contains(5));
+      expect(perfil.nivelesFijos[5], isTrue);
+      expect(perfil.intervaloMs, 250);
+      expect(perfil.mensajesInicio, contains('GPIO5 encendido'));
+
+      final ws = EstadoEspacioTrabajoIde()..actualizarCodigo(codigo);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TemaIde.oscuro(),
+          home: Scaffold(
+            body: SimulacionScreen(
+              api: ApiSimulacion(),
+              espacioTrabajo: ws,
+              usarCodigoEditorPorDefecto: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('sim_btn_codigo_vivo')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sim_panel_codigo_vivo')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('sim_btn_iniciar')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.tap(find.byKey(const Key('sim_dock_tab_registro')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Serial: GPIO5 encendido'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
   });
 }

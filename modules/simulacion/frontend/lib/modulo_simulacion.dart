@@ -21,5 +21,6 @@ class ModuloSimulacion implements ModuloIde {
   IconData get icono => Icons.sim_card;
 
   @override
-  Widget construirVista(BuildContext context) => SimulacionScreen(api: _api);
+  Widget construirVista(BuildContext context) =>
+      SimulacionScreen(api: _api, usarCodigoEditorPorDefecto: true);
 }

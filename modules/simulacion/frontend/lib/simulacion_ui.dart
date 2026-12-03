@@ -4,6 +4,7 @@ library simulacion_ui;
 
 export 'api_simulacion.dart';
 export 'catalogo/catalogo_partes.dart';
+export 'dominio/analizador_codigo_simulador.dart';
 export 'dominio/comandos/historial_edicion.dart';
 export 'dominio/constructor_redes.dart';
 export 'dominio/diagrama.dart';
