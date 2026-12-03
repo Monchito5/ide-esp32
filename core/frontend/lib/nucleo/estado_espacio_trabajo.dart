@@ -69,7 +69,7 @@ class EstadoEspacioTrabajoIde extends ChangeNotifier {
 #include "freertos/task.h"
 
 void app_main(void) {
-  printf("IDE ESP32 — Firmware iniciado con Espressif ESP-IDF\\n");
+  printf("Sistema iniciado\\n");
   while (1) {
     vTaskDelay(pdMS_TO_TICKS(1000));
   }

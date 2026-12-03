@@ -75,11 +75,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
     expect(find.text('Gestor de Archivos y Proyectos'), findsOneWidget);
 
-    // 1.2 Navegar a Compilador ESP-IDF integrado
-    await tester.tap(find.byIcon(Icons.precision_manufacturing).first);
+    // 1.2 Navegar a Configuración de compilación desde menú Archivo
+    await tester.tap(find.text('Archivo').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configuración'));
     await tester.pump(const Duration(milliseconds: 150));
     expect(
-      find.text('Compilador ESP-IDF & Flasheo Integrado'),
+      find.text('Configuración de compilación'),
       findsOneWidget,
     );
 

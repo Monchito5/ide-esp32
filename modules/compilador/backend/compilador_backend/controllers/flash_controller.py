@@ -258,7 +258,7 @@ def _ejecutar_flasheo_core(
         )
         code = int(res.get("code", -1))
         if code == 0:
-            msg = "Codigo cargado exitosamente en el ESP32."
+            msg = "Código cargado"
             emit({"type": "SUCCESS", "stage": "DONE", "progress": 100, "message": msg})
             registrar_ejecucion_bd(
                 tipo="flash",

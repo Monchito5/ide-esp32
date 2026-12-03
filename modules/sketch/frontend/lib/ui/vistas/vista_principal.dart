@@ -55,7 +55,7 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
     final ruta = _rutaController.text.trim();
 
     if (ruta.isEmpty) {
-      _mostrarMensaje('Introduce la ruta del proyecto ESP-IDF.');
+      _mostrarMensaje('Introduce la ruta del proyecto.');
       return;
     }
 
@@ -169,7 +169,7 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
     final ruta = _rutaController.text.trim();
 
     if (ruta.isEmpty) {
-      _mostrarMensaje('Introduce la ruta del proyecto ESP-IDF.');
+      _mostrarMensaje('Introduce la ruta del proyecto.');
       return;
     }
 
@@ -339,14 +339,14 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
                     Icon(Icons.code, size: 30, color: tokens.primario),
                     const SizedBox(width: 12),
                     Text(
-                      'Sketch y Proyectos ESP-IDF',
+                      'Proyectos',
                       style: Theme.of(context).textTheme.headlineMedium,
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Gestion de proyectos, exploracion y compilacion con ESP-IDF (${_workspace.targetIdfSeleccionado})',
+                  'Exploración y compilación de proyectos.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 20),
@@ -357,12 +357,12 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Proyecto ESP-IDF',
+                          'Proyecto',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Introduce la ruta local del proyecto o compila directamente el código activo del Editor.',
+                          'Ruta del proyecto o código activo del Editor.',
                           style: TextStyle(color: tokens.textoSecundario),
                         ),
                         const SizedBox(height: 16),
@@ -383,7 +383,7 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
                             FilledButton.icon(
                               onPressed: _ocupado ? null : _iniciarCompilacion,
                               icon: const Icon(Icons.build),
-                              label: const Text('Compilar carpeta ESP-IDF'),
+                              label: const Text('Compilar carpeta'),
                             ),
                             ElevatedButton.icon(
                               onPressed:

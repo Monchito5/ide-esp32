@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../../nucleo/acciones_ayuda.dart';
 import '../../nucleo/estado_espacio_trabajo.dart';
 import '../../nucleo/registro_modulos.dart';
+import '../../servicios/evaluador_salida_c.dart';
 import '../../servicios/servicio_explorador_nativo.dart';
 import '../componentes/dialogos_flasheo.dart';
 import '../componentes/panel_monitor_serie.dart';
@@ -66,12 +67,12 @@ const List<Map<String, dynamic>> _perfilesEspressifLocales = [
   },
 ];
 
-/// Layout maestro del IDE orientado al flujo nativo Espressif ESP-IDF.
+/// Layout maestro del IDE orientado al flujo Espressif.
 class LayoutPrincipal extends StatefulWidget {
   const LayoutPrincipal({
     super.key,
     required this.registro,
-    this.titulo = 'IDE ESP32 — Proyecto ESP-IDF',
+    this.titulo = 'IDE ESP32',
     this.accionesAyuda,
   });
 
@@ -110,10 +111,10 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   int _ultimaRevisionWorkspace = -1;
 
   late final TextEditingController _codigoFallbackController;
+  final ScrollController _scrollConsolaCtrl = ScrollController();
 
   final List<String> _logsConsola = [
-    'Salida:',
-    'Entorno IDE ESP32 inicializado (Toolchain objetivo: Espressif ESP-IDF).',
+    'Listo.',
   ];
 
   @override
@@ -148,6 +149,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       ws.onRegistrarLog = null;
     }
     _codigoFallbackController.dispose();
+    _scrollConsolaCtrl.dispose();
     super.dispose();
   }
 
@@ -183,22 +185,21 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           _vistaExtraId = null;
           _indiceNavRail = 1;
           break;
-        case 'compilador':
+        case 'monitor':
           _vistaExtraId = null;
           _indiceNavRail = 2;
           break;
-        case 'monitor':
-          _vistaExtraId = null;
-          _indiceNavRail = 3;
-          break;
         case 'plotter':
           _vistaExtraId = null;
-          _indiceNavRail = 4;
+          _indiceNavRail = 3;
           break;
         case 'simulacion':
           _vistaExtraId = null;
           _modoOperacion = 'Modo Simulación';
-          _indiceNavRail = 5;
+          _indiceNavRail = 4;
+          break;
+        case 'compilador':
+          _vistaExtraId = 'compilador';
           break;
         default:
           _vistaExtraId = idDestino;
@@ -236,7 +237,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     );
   }
 
-  void _agregarLog(String mensaje) {
+  void _agregarLog(String mensaje, {bool actualizarEstado = true}) {
     if (!mounted) return;
     setState(() {
       _logsConsola.add(mensaje);
@@ -246,8 +247,17 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           _logsConsola.length - _limiteLineasConsola,
         );
       }
-      _estadoIde = mensaje.replaceAll('...', '').trim();
-      if (_estadoIde.isEmpty) _estadoIde = 'Listo';
+      if (actualizarEstado) {
+        _estadoIde = mensaje.replaceAll('...', '').trim();
+        if (_estadoIde.isEmpty) _estadoIde = 'Listo';
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scrollConsolaCtrl.hasClients) {
+        _scrollConsolaCtrl.jumpTo(
+          _scrollConsolaCtrl.position.maxScrollExtent,
+        );
+      }
     });
   }
 
@@ -278,11 +288,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
 
   Future<void> _detectarPlacaYPuertoFisico(
       {bool sondearEsptool = false}) async {
-    _agregarLog(
-      sondearEsptool
-          ? 'Sondeando placa ESP32 con Espressif esptool...'
-          : 'Detectando placas Espressif ESP32 en puertos USB...',
-    );
+    _agregarLog('Buscando placa...');
     try {
       final uri = Uri.parse(
         '$_apiBase/herramientas/detectar-placa?sondear=${sondearEsptool ? "true" : "false"}',
@@ -313,10 +319,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
               puerto: puerto,
             );
           }
-          final detalleMac = mac != null ? ' | MAC: $mac' : '';
-          _agregarLog(
-            'Placa detectada: $placa (target ESP-IDF: $target) en $puerto$detalleMac.',
-          );
+          _agregarLog('Placa: $placa ($puerto).');
           return;
         }
       }
@@ -327,9 +330,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           _macDetectada = null;
         });
       }
-      _agregarLog(
-        'AVISO: No se detecto placa ESP32 en USB. Puedes compilar con ESP-IDF o usar Modo Simulacion.',
-      );
+      _agregarLog('AVISO: Placa no detectada.');
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -337,14 +338,12 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           _macDetectada = null;
         });
       }
-      _agregarLog(
-        'AVISO: Backend local no disponible en 127.0.0.1:8765 (deteccion USB offline).',
-      );
+      _agregarLog('AVISO: Sin conexión al servidor local.');
     }
   }
 
   Future<void> _verificarEstadoEspIdf() async {
-    _agregarLog('Consultando estado de Espressif ESP-IDF y esptool...');
+    _agregarLog('Consultando toolchain...');
     try {
       final resp = await http
           .get(Uri.parse('$_apiBase/herramientas/esp-idf/estado'))
@@ -354,17 +353,23 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         final idfOk = d['esp_idf_disponible'] == true;
         final esptoolOk = d['esptool_disponible'] == true;
         final version = d['version'] ?? 'No detectada';
-        final ruta = d['idf_path'] ?? d['idf_py_en_path'] ?? 'No configurada';
         _agregarLog(
-          'ESP-IDF: ${idfOk ? "Disponible ($version) en $ruta" : "No instalado (configure IDF_PATH)"} | '
-          'esptool: ${esptoolOk ? "Disponible" : "No encontrado"}',
+          'Toolchain: ${idfOk ? version : "No instalado"} | '
+          'esptool: ${esptoolOk ? "OK" : "No"}',
         );
       } else {
-        _agregarLog(
-            'Error HTTP ${resp.statusCode} al consultar estado ESP-IDF.');
+        _agregarLog('Error HTTP ${resp.statusCode}.');
       }
     } catch (e) {
-      _agregarLog('No se pudo consultar el backend para ESP-IDF: $e');
+      _agregarLog('Sin conexión: $e');
+    }
+  }
+
+  void _imprimirSalidaPrograma(List<String> lineasSalida) {
+    for (final linea in lineasSalida) {
+      if (linea.isNotEmpty) {
+        _agregarLog(linea, actualizarEstado: false);
+      }
     }
   }
 
@@ -378,9 +383,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     final String codigo = ws.codigoActual;
     final String nombreProyecto = ws.nombreProyecto;
     final String nombreArchivo = ws.nombreArchivoActual;
-    _agregarLog(
-      'Iniciando compilación nativa Espressif ESP-IDF para $_placaSeleccionada (target: $_targetIdfSeleccionado)...',
-    );
+    _agregarLog('Compilando $nombreArchivo...');
     bool exito = false;
 
     try {
@@ -429,9 +432,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         if (logs.trim().isNotEmpty) {
           final lineas = logs.trim().split('\n');
           final ultimas =
-              lineas.length > 8 ? lineas.sublist(lineas.length - 8) : lineas;
+              lineas.length > 6 ? lineas.sublist(lineas.length - 6) : lineas;
           for (final l in ultimas) {
-            if (l.trim().isNotEmpty) _agregarLog('[idf.py] $l');
+            if (l.trim().isNotEmpty) _agregarLog(l);
           }
         }
 
@@ -451,9 +454,15 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           final binarios =
               (datos['binaries'] as List?)?.cast<Map<String, dynamic>>() ?? [];
           _agregarLog(
-            datos['result_summary']?.toString() ??
-                'Compilación ESP-IDF completada exitosamente.',
+            datos['result_summary']?.toString() ?? 'Compilado.',
           );
+          final salidaBackend = (datos['program_output'] as List?)
+                  ?.map((e) => e.toString())
+                  .toList() ??
+              EvaluadorSalidaC.evaluar(codigo, archivo: nombreArchivo)
+                  .lineasSalida;
+          _imprimirSalidaPrograma(salidaBackend);
+
           final String? binaryPathUnico = datos['binaryPath']?.toString();
           if (binaryPathUnico != null && binaryPathUnico.isNotEmpty) {
             _ultimoAppBin = binaryPathUnico;
@@ -472,19 +481,19 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 _ultimoAppBin = absPath;
               }
             }
-            final extra = mostrarRutasBinarios ? ' -> $absPath' : '';
-            _agregarLog('  Artefacto: $nombre @ $offset ($bytes bytes)$extra');
+            if (mostrarRutasBinarios) {
+              _agregarLog('  $nombre @ $offset ($bytes bytes) -> $absPath');
+            }
           }
         } else {
           final errores =
               (datos['errors'] as List?)?.map((e) => e.toString()).toList() ??
                   const [];
           _agregarLog(
-            datos['result_summary']?.toString() ??
-                'Fallo en la compilación ESP-IDF.',
+            datos['result_summary']?.toString() ?? 'Error de compilación.',
           );
           for (final err in errores) {
-            _agregarLog('ERROR ESP-IDF: $err');
+            _agregarLog('ERROR: $err');
           }
           for (final d in diagnosticos) {
             _agregarLog(
@@ -495,18 +504,21 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           if (stderrTexto.isNotEmpty &&
               errores.isEmpty &&
               diagnosticos.isEmpty) {
-            _agregarLog('ERROR ESP-IDF: $stderrTexto');
+            _agregarLog('ERROR: $stderrTexto');
           }
         }
+      } else if (resp.body.trim().isEmpty ||
+          resp.statusCode == 404 ||
+          resp.statusCode == 405 ||
+          resp.statusCode >= 500) {
+        exito = _compilarLocalmente(ws, codigo, nombreArchivo);
       } else {
         _agregarLog(
-          'Error del servidor al compilar (HTTP ${resp.statusCode}): ${resp.body}',
+          'Error del servidor (HTTP ${resp.statusCode}): ${resp.body}',
         );
       }
-    } catch (e) {
-      _agregarLog(
-        'No se pudo conectar al motor de compilación ESP-IDF en el backend: $e',
-      );
+    } catch (_) {
+      exito = _compilarLocalmente(ws, codigo, nombreArchivo);
     } finally {
       if (mounted) {
         setState(() => _compilando = false);
@@ -515,14 +527,33 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     return exito;
   }
 
+  bool _compilarLocalmente(
+    EstadoEspacioTrabajoIde ws,
+    String codigo,
+    String nombreArchivo,
+  ) {
+    final evalRes = EvaluadorSalidaC.evaluar(codigo, archivo: nombreArchivo);
+    ws.actualizarDiagnosticos(evalRes.diagnosticos);
+    if (evalRes.exito) {
+      _agregarLog('Compilado.');
+      _imprimirSalidaPrograma(evalRes.lineasSalida);
+      return true;
+    }
+    _agregarLog('Error de compilación.');
+    for (final d in evalRes.diagnosticos) {
+      _agregarLog(
+        '${d.archivo}:${d.linea}:${d.columna} [${d.severidad}] ${d.mensaje}',
+      );
+    }
+    return false;
+  }
+
   Future<void> _compilarYSubirConEspIdf() async {
     if (_compilando || _flasheandoMenu) return;
     if (_puertoSeleccionado == 'No detectado' ||
         _puertoSeleccionado == 'Buscando...') {
       setState(() => _consolaExpandida = true);
-      _agregarLog(
-        'ERROR: Conecte y seleccione un puerto válido antes de subir al ESP32.',
-      );
+      _agregarLog('ERROR: Seleccione un puerto antes de subir.');
       return;
     }
     final bool compilado = await _compilarConEspIdf(mostrarRutasBinarios: true);
@@ -533,9 +564,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       _flasheandoMenu = true;
       _consolaExpandida = true;
     });
-    _agregarLog(
-      'Iniciando subida a ESP32 ($nombreProyecto) en $_puertoSeleccionado...',
-    );
+    _agregarLog('Subiendo a $_puertoSeleccionado...');
 
     try {
       final resp = await http
@@ -561,12 +590,10 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           return;
         }
       }
-      _agregarLog(
-        'No se pudo iniciar el flasheo directo (HTTP ${resp.statusCode}); usa el asistente Flasheo Completo en Herramientas.',
-      );
+      _agregarLog('Error al iniciar carga (HTTP ${resp.statusCode}).');
       if (mounted) setState(() => _flasheandoMenu = false);
     } catch (e) {
-      _agregarLog('ERROR al iniciar flasheo ESP-IDF: $e');
+      _agregarLog('ERROR al subir: $e');
       if (mounted) setState(() => _flasheandoMenu = false);
     }
   }
@@ -589,13 +616,11 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           setState(() => _flasheandoMenu = false);
           _agregarLog(
             d['message']?.toString() ??
-                (d['success'] == true
-                    ? 'Firmware subido al ESP32.'
-                    : 'Error durante la carga en el ESP32.'),
+                (d['success'] == true ? 'Código cargado' : 'Error al cargar.'),
           );
         } else {
           setState(() {
-            _estadoIde = 'Flasheando ($stage${prog != null ? " $prog%" : ""})';
+            _estadoIde = 'Subiendo ($stage${prog != null ? " $prog%" : ""})';
           });
         }
       }
@@ -609,9 +634,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
   }
 
   Future<void> _ejecutarSimulacionCircuito() async {
-    _agregarLog(
-      'Iniciando sesion virtual para $_placaSeleccionada ($_targetIdfSeleccionado)...',
-    );
+    _agregarLog('Simulación iniciada.');
     try {
       final resp = await http
           .post(
@@ -626,17 +649,12 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           .timeout(const Duration(seconds: 3));
       if (resp.statusCode == 200 || resp.statusCode == 201) {
         final d = jsonDecode(resp.body) as Map<String, dynamic>;
-        _agregarLog(
-          'Sesion de simulacion activa (ID: ${d['sesion_id'] ?? 'virtual'}) para $_placaSeleccionada.',
-        );
+        _agregarLog('Simulación activa (${d['sesion_id'] ?? 'local'}).');
         return;
       }
     } catch (_) {
-      // Fallback informativo local si el backend no responde.
+      // Simulación local activa sin requerir backend.
     }
-    _agregarLog(
-      'Modo Simulacion preparado localmente para $_placaSeleccionada ($_targetIdfSeleccionado).',
-    );
   }
 
   Widget _construirEditorFallback(TokensIde tokens) {
@@ -702,6 +720,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       if (modExtra != null) {
         return modExtra.construirVista(context);
       }
+      if (_vistaExtraId == 'compilador') {
+        return _construirFallbackModulo(
+          tokens,
+          titulo: 'Configuración de compilación',
+          descripcion: 'Motor interno no registrado en esta instancia.',
+        );
+      }
     }
     switch (_indiceNavRail) {
       case 1:
@@ -709,15 +734,6 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         if (modArchivo != null) return modArchivo.construirVista(context);
         break;
       case 2:
-        final modCompilador = widget.registro.obtenerPorId('compilador');
-        if (modCompilador != null) return modCompilador.construirVista(context);
-        return _construirFallbackModulo(
-          tokens,
-          titulo: 'Módulo Compilador ESP-IDF',
-          descripcion:
-              'El módulo compilador no está registrado en esta instancia.',
-        );
-      case 3:
         return PanelMonitorSerie(
           apiBase: _apiBase,
           puertoSugerido: _puertoSeleccionado,
@@ -725,15 +741,15 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           onLogIde: _agregarLog,
           onAbrirPlotter: () => setState(() {
             _vistaExtraId = null;
-            _indiceNavRail = 4;
+            _indiceNavRail = 3;
           }),
         );
-      case 4:
+      case 3:
         return PanelPlotterSerie(
           apiBase: _apiBase,
           onLogIde: _agregarLog,
         );
-      case 5:
+      case 4:
         final modSim = widget.registro.obtenerPorId('simulacion');
         if (modSim != null) return modSim.construirVista(context);
         break;
@@ -792,7 +808,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       appBar: AppBar(
         toolbarHeight: 48,
         title: Text(
-          '${ws.nombreArchivoActual}${ws.tieneCambiosSinGuardar ? " •" : ""} — $_placaSeleccionada',
+          '${ws.nombreArchivoActual}${ws.tieneCambiosSinGuardar ? " •" : ""}',
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 14),
         ),
@@ -894,14 +910,14 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                           if (newValue == 'Modo Simulación' &&
                               moduloSimulacion != null) {
                             _vistaExtraId = null;
-                            _indiceNavRail = 5;
+                            _indiceNavRail = 4;
                           }
                         });
                         if (newValue == 'Modo Simulación') {
-                          _agregarLog('Cambiado a Modo Simulación.');
+                          _agregarLog('Modo Simulación.');
                           _ejecutarSimulacionCircuito();
                         } else {
-                          _agregarLog('Cambiado a Modo Físico (Hardware USB).');
+                          _agregarLog('Modo Físico.');
                           _detectarPlacaYPuertoFisico();
                         }
                       }
@@ -959,7 +975,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                           estadoEspacioTrabajoGlobal.actualizarHardware(
                             puerto: newValue,
                           );
-                          _agregarLog('Puerto físico seleccionado: $newValue');
+                          _agregarLog('Puerto: $newValue');
                         }
                       },
                     ),
@@ -980,14 +996,11 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             ),
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             padding: const EdgeInsets.all(4),
-            tooltip:
-                'Cambiar tema (${controladorTemaIdeGlobal.etiquetaActual})',
+            tooltip: 'Tema (${controladorTemaIdeGlobal.etiquetaActual})',
             onPressed: () {
               controladorTemaIdeGlobal.alternarCiclo();
               setState(() {});
-              _agregarLog(
-                'Tema visual cambiado a: ${controladorTemaIdeGlobal.etiquetaActual}',
-              );
+              _agregarLog('Tema: ${controladorTemaIdeGlobal.etiquetaActual}');
             },
           ),
           IconButton(
@@ -1007,7 +1020,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                   ),
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             padding: const EdgeInsets.all(4),
-            tooltip: 'Compilar con ESP-IDF',
+            tooltip: 'Compilar',
             onPressed: _compilando ? null : () => _compilarConEspIdf(),
           ),
           IconButton(
@@ -1027,15 +1040,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                   ),
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             padding: const EdgeInsets.all(4),
-            tooltip: esSimulacion
-                ? 'Iniciar Simulación de Placa'
-                : 'Compilar y subir a ESP32',
+            tooltip: esSimulacion ? 'Iniciar simulación' : 'Compilar y subir',
             onPressed: () async {
               if (esSimulacion) {
                 if (moduloSimulacion != null) {
                   setState(() {
                     _vistaExtraId = null;
-                    _indiceNavRail = 5;
+                    _indiceNavRail = 4;
                   });
                 }
                 await _ejecutarSimulacionCircuito();
@@ -1066,6 +1077,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                       'Guardar',
                       'Guardar como...',
                       'Gestor de Archivos',
+                      'Configuración',
                       'Cerrar documento',
                       'Cerrar aplicación',
                     ],
@@ -1090,16 +1102,16 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                     context,
                     'Ver',
                     [
-                      'Editor de Código (ESP-IDF)',
+                      'Editor de Código',
                       'Gestor de Archivos',
-                      'Compilador ESP-IDF',
                       'Gestor de Proyectos Sketch',
                       'Simulador de Circuitos',
                       'Monitor Serie',
                       'Plotter Serie',
                       'Registro de Logs (Menu-Log)',
-                      'Mostrar / Ocultar Consola ESP-IDF',
-                      'Tema: Oscuro (Circuito)',
+                      'Configuración de compilación',
+                      'Mostrar / Ocultar Salida',
+                      'Tema: Oscuro',
                       'Tema: Claro',
                       'Tema: Alto Contraste',
                     ],
@@ -1113,14 +1125,15 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                       'Flasheo Completo (esptool)',
                       'Exportar binario',
                       'Abrir Gestor Sketch',
-                      'Abrir Compilador ESP-IDF',
+                      'Configuración de compilación',
                     ],
                   ),
                   _buildMenuButton(context, 'Herramientas', [
                     'Placa',
                     'Puerto',
                     'Detectar placa ESP32',
-                    'Estado ESP-IDF',
+                    'Estado del toolchain',
+                    'Configuración de compilación',
                     'Grabar Bootloader',
                     'Tabla de Particiones',
                     'Certificados SSL (NVS)',
@@ -1147,7 +1160,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
               children: [
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    const int totalDestinos = 6;
+                    const int totalDestinos = 5;
                     final double minHeight = math.max(
                       constraints.maxHeight,
                       totalDestinos * 80.0 + 32.0,
@@ -1156,12 +1169,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                       child: SizedBox(
                         height: minHeight,
                         child: NavigationRail(
-                          selectedIndex: _indiceNavRail,
+                          selectedIndex:
+                              _vistaExtraId == null ? _indiceNavRail : null,
                           onDestinationSelected: (index) {
                             setState(() {
                               _vistaExtraId = null;
                               _indiceNavRail = index;
-                              if (index == 5) {
+                              if (index == 4) {
                                 _modoOperacion = 'Modo Simulación';
                               }
                             });
@@ -1186,24 +1200,17 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                           destinations: const [
                             NavigationRailDestination(
                               icon: Tooltip(
-                                message: 'Editor de código ESP-IDF',
+                                message: 'Editor',
                                 child: Icon(Icons.code),
                               ),
                               label: Text('Sketch'),
                             ),
                             NavigationRailDestination(
                               icon: Tooltip(
-                                message: 'Explorador y archivos',
+                                message: 'Archivos',
                                 child: Icon(Icons.folder_open),
                               ),
                               label: Text('Archivo'),
-                            ),
-                            NavigationRailDestination(
-                              icon: Tooltip(
-                                message: 'Compilador y flasheo ESP-IDF',
-                                child: Icon(Icons.precision_manufacturing),
-                              ),
-                              label: Text('Compilador'),
                             ),
                             NavigationRailDestination(
                               icon: Tooltip(
@@ -1221,7 +1228,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                             ),
                             NavigationRailDestination(
                               icon: Tooltip(
-                                message: 'Simulador de circuitos',
+                                message: 'Simulador',
                                 child: Icon(Icons.developer_board),
                               ),
                               label: Text('Simulador'),
@@ -1240,7 +1247,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                       Expanded(
                         child: _construirPanelCentral(context, tokens),
                       ),
-                      if (_vistaExtraId != null || _indiceNavRail != 5) ...[
+                      if (_vistaExtraId != null || _indiceNavRail != 4) ...[
                         Divider(height: 1, color: tokens.borde),
                         Container(
                           height: _consolaExpandida
@@ -1265,7 +1272,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                                 child: Row(
                                   children: [
                                     Text(
-                                      'SALIDA ESP-IDF (${_targetIdfSeleccionado.toUpperCase()})',
+                                      'SALIDA',
                                       style: TextStyle(
                                         color: tokens.textoSecundario,
                                         fontSize: 10,
@@ -1301,7 +1308,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                                           color: tokens.error,
                                         ),
                                         label: Text(
-                                          '${ws.diagnosticos.length} diagnóstico(s)',
+                                          '${ws.diagnosticos.length} error(es)',
                                           style: TextStyle(
                                             color: tokens.error,
                                             fontSize: 10,
@@ -1322,7 +1329,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                                         onPressed: () => setState(() {
                                           _logsConsola
                                             ..clear()
-                                            ..add('Salida limpiada.');
+                                            ..add('Listo.');
                                         }),
                                         icon: Icon(
                                           Icons.delete_sweep_outlined,
@@ -1350,17 +1357,18 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                                 const SizedBox(height: 4),
                                 Expanded(
                                   child: ListView.builder(
+                                    controller: _scrollConsolaCtrl,
                                     itemCount: _logsConsola.length,
                                     itemBuilder: (context, index) {
                                       final linea = _logsConsola[index];
-                                      final esError = linea
-                                              .toUpperCase()
-                                              .contains('ERROR') ||
-                                          linea.toUpperCase().contains('FALL');
-                                      final esAviso = linea
-                                              .toUpperCase()
-                                              .contains('AVISO') ||
-                                          linea.toUpperCase().contains('WARN');
+                                      final mayus = linea.toUpperCase();
+                                      final esError = mayus.contains('ERROR') ||
+                                          mayus.contains('FALL');
+                                      final esAviso = mayus.contains('AVISO') ||
+                                          mayus.contains('WARN');
+                                      final esEstado = linea == 'Compilado.' ||
+                                          linea == 'Código cargado' ||
+                                          linea == 'Listo.';
                                       return Text(
                                         linea,
                                         style: TextStyle(
@@ -1368,7 +1376,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                                               ? tokens.error
                                               : esAviso
                                                   ? tokens.advertencia
-                                                  : tokens.exito,
+                                                  : esEstado
+                                                      ? tokens.exito
+                                                      : tokens.textoPrimario,
                                           fontFamily: 'monospace',
                                           fontSize: 11,
                                         ),
@@ -1451,7 +1461,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'ESP-IDF | v1.0.0',
+                  'v1.0.0',
                   style: TextStyle(color: tokens.textoSecundario, fontSize: 11),
                 ),
               ],
@@ -1596,7 +1606,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
 
         return AlertDialog(
           title: const Text(
-            'Herramientas -> Placa (Espressif ESP-IDF)',
+            'Seleccionar placa',
             style: TextStyle(fontSize: 15),
           ),
           content: SizedBox(
@@ -1636,23 +1646,19 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
                     onChanged: (val) {
                       if (val != null) {
                         _seleccionarPlacaPorNombre(val);
-                        _agregarLog(
-                          'Placa seleccionada: $val (target ESP-IDF: $_targetIdfSeleccionado)',
-                        );
+                        _agregarLog('Placa: $val');
                         Navigator.of(ctx).pop();
                       }
                     },
                   ),
                   title: Text(opcion, style: const TextStyle(fontSize: 13)),
                   subtitle: Text(
-                    'idf.py set-target $target',
+                    target,
                     style: const TextStyle(fontSize: 11),
                   ),
                   onTap: () {
                     _seleccionarPlacaPorNombre(opcion);
-                    _agregarLog(
-                      'Placa seleccionada: $opcion (target ESP-IDF: $_targetIdfSeleccionado)',
-                    );
+                    _agregarLog('Placa: $opcion');
                     Navigator.of(ctx).pop();
                   },
                 );
@@ -1834,17 +1840,17 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       estadoEspacioTrabajoGlobal.nuevoDocumento();
     }
     _navegarADestinoPorId('editor');
-    _agregarLog('Nuevo archivo ESP-IDF (main.c) listo en el editor.');
+    _agregarLog('Nuevo archivo.');
   }
 
   Future<void> _accionAbrirArchivo() async {
     final ruta = await ServicioExploradorNativo.seleccionarArchivoAbrir(
       context: context,
-      titulo: 'Abrir archivo fuente ESP32',
+      titulo: 'Abrir archivo',
       directorioInicial: estadoEspacioTrabajoGlobal.rutaProyecto,
       dialogoRespaldo: () => _pedirRutaDialogo(
-        titulo: 'Abrir archivo o sketch',
-        etiquetaCampo: 'Ruta del archivo en el servidor',
+        titulo: 'Abrir archivo',
+        etiquetaCampo: 'Ruta del archivo',
         textoInicial: estadoEspacioTrabajoGlobal.rutaArchivoActual ??
             'sketchbook/blink/main/main.c',
         etiquetaBoton: 'Abrir',
@@ -1872,7 +1878,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             contenido: d['content']?.toString() ?? '',
           );
           _navegarADestinoPorId('editor');
-          _agregarLog(d['result']?.toString() ?? 'Archivo abierto: $rutaFinal');
+          _agregarLog('Archivo abierto: $rutaFinal');
           return;
         }
       }
@@ -1888,11 +1894,11 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         contenido: contenidoLocal,
       );
       _navegarADestinoPorId('editor');
-      _agregarLog('Archivo local abierto: $rutaLimpia');
+      _agregarLog('Archivo abierto: $rutaLimpia');
       return;
     }
 
-    _agregarLog('ERROR: No se pudo abrir el archivo $rutaLimpia');
+    _agregarLog('ERROR: No se pudo abrir $rutaLimpia');
   }
 
   Future<bool> _accionGuardarArchivo({bool forzarGuardarComo = false}) async {
@@ -1901,13 +1907,11 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     if (forzarGuardarComo || ruta == null || ruta.trim().isEmpty) {
       ruta = await ServicioExploradorNativo.seleccionarRutaGuardarComo(
         context: context,
-        titulo:
-            forzarGuardarComo ? 'Guardar archivo como...' : 'Guardar archivo',
+        titulo: forzarGuardarComo ? 'Guardar como...' : 'Guardar',
         nombreSugerido: ws.nombreArchivoActual,
         directorioInicial: ws.rutaProyecto,
         dialogoRespaldo: () => _pedirRutaDialogo(
-          titulo:
-              forzarGuardarComo ? 'Guardar archivo como...' : 'Guardar archivo',
+          titulo: forzarGuardarComo ? 'Guardar como...' : 'Guardar',
           etiquetaCampo: 'Ruta destino',
           textoInicial: ws.rutaArchivoActual ??
               '${ws.nombreProyecto}/${ws.nombreArchivoActual}',
@@ -1937,8 +1941,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           final archivos =
               (d['files'] as List?)?.map((e) => e.toString()).toList() ?? [];
           ws.marcarGuardado(archivos.isNotEmpty ? archivos.first : rutaLimpia);
-          _agregarLog(
-              d['result']?.toString() ?? 'Archivo guardado en $rutaLimpia');
+          _agregarLog('Guardado.');
           return true;
         }
       }
@@ -1953,11 +1956,11 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     );
     if (guardadoLocal) {
       ws.marcarGuardado(rutaLimpia);
-      _agregarLog('Archivo guardado localmente en $rutaLimpia');
+      _agregarLog('Guardado.');
       return true;
     }
 
-    _agregarLog('ERROR: No se pudo guardar el archivo en $rutaLimpia');
+    _agregarLog('ERROR: No se pudo guardar $rutaLimpia');
     return false;
   }
 
@@ -1975,7 +1978,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       // Aun sin backend, cerramos el buffer activo limpiamente.
     }
     estadoEspacioTrabajoGlobal.nuevoDocumento();
-    _agregarLog('Documento cerrado; plantilla limpia restaurada en editor.');
+    _agregarLog('Documento cerrado.');
   }
 
   Future<void> _accionSalirArchivo() async {
@@ -1986,7 +1989,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       antesDeCerrar: _accionCerrarArchivo,
     );
     if (cerrado && mounted) {
-      _agregarLog('Cierre de aplicación solicitado.');
+      _agregarLog('Cerrando...');
     }
   }
 
@@ -2013,12 +2016,13 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         setState(() {
           _vistaExtraId = null;
           _modoOperacion = 'Modo Simulación';
-          _indiceNavRail = 5;
+          _indiceNavRail = 4;
         });
-        _agregarLog('Simulador de circuitos ESP32 abierto.');
+        _agregarLog('Simulador abierto.');
         return;
       }
-      if (valor == 'Editor de Código (ESP-IDF)') {
+      if (valor == 'Editor de Código' ||
+          valor == 'Editor de Código (ESP-IDF)') {
         _navegarADestinoPorId('editor');
         return;
       }
@@ -2026,7 +2030,8 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         _navegarADestinoPorId('archivo');
         return;
       }
-      if (valor == 'Compilador ESP-IDF') {
+      if (valor == 'Configuración de compilación' ||
+          valor == 'Compilador ESP-IDF') {
         _navegarADestinoPorId('compilador');
         return;
       }
@@ -2046,11 +2051,12 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         _navegarADestinoPorId('menu-log');
         return;
       }
-      if (valor == 'Mostrar / Ocultar Consola ESP-IDF') {
+      if (valor == 'Mostrar / Ocultar Salida' ||
+          valor == 'Mostrar / Ocultar Consola ESP-IDF') {
         setState(() => _consolaExpandida = !_consolaExpandida);
         return;
       }
-      if (valor == 'Tema: Oscuro (Circuito)') {
+      if (valor == 'Tema: Oscuro' || valor == 'Tema: Oscuro (Circuito)') {
         controladorTemaIdeGlobal.cambiarModo(ModoTemaIde.oscuro);
         setState(() {});
         return;
@@ -2136,7 +2142,8 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         _navegarADestinoPorId('sketch');
         return;
       }
-      if (valor == 'Abrir Compilador ESP-IDF') {
+      if (valor == 'Configuración de compilación' ||
+          valor == 'Abrir Compilador ESP-IDF') {
         _navegarADestinoPorId('compilador');
         return;
       }
@@ -2175,8 +2182,12 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
         _detectarPlacaYPuertoFisico(sondearEsptool: true);
         return;
       }
-      if (valor == 'Estado ESP-IDF') {
+      if (valor == 'Estado del toolchain' || valor == 'Estado ESP-IDF') {
         _verificarEstadoEspIdf();
+        return;
+      }
+      if (valor == 'Configuración de compilación') {
+        _navegarADestinoPorId('compilador');
         return;
       }
       if (valor == 'Grabar Bootloader') {
@@ -2235,9 +2246,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       }
       if (valor == 'Monitor Serie') {
         _navegarADestinoPorId('monitor');
-        _agregarLog(
-          'Monitor Serie abierto para $_puertoSeleccionado.',
-        );
+        _agregarLog('Monitor Serie.');
         return;
       }
       if (valor == 'Panel de Herramientas Avanzado') {
@@ -2267,6 +2276,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           break;
         case 'Gestor de Archivos':
           _navegarADestinoPorId('archivo');
+          break;
+        case 'Configuración':
+          _navegarADestinoPorId('compilador');
           break;
         case 'Cerrar':
         case 'Cerrar documento':

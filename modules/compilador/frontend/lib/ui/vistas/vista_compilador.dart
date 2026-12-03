@@ -146,8 +146,8 @@ class _VistaCompiladorState extends State<VistaCompilador>
       final idf = salud['idf']?.toString();
       _idfDisponible = idf != null && idf.isNotEmpty;
       _estadoSalud = _idfDisponible
-          ? 'Toolchain activo: $idf'
-          : (salud['idfError']?.toString() ?? 'ESP-IDF no detectado');
+          ? 'Toolchain: $idf'
+          : (salud['idfError']?.toString() ?? 'Compilador local');
       if (_puertoSeleccionado.isEmpty && _puertos.isNotEmpty) {
         _puertoSeleccionado = _puertos.first['path']?.toString() ?? '';
       }
@@ -197,11 +197,15 @@ class _VistaCompiladorState extends State<VistaCompilador>
           if (l.trim().isNotEmpty) _agregarLog(l);
         }
       }
+      final salidaPrograma =
+          (res['program_output'] as List?)?.map((e) => e.toString()).toList() ??
+              const <String>[];
+      for (final linea in salidaPrograma) {
+        _agregarLog(linea);
+      }
       _agregarLog(
         res['message']?.toString() ??
-            (res['success'] == true
-                ? 'Compilación completada.'
-                : 'Error de compilación.'),
+            (res['success'] == true ? 'Compilado.' : 'Error de compilación.'),
       );
       final proyectos = await _api.listarProyectos();
       if (mounted) setState(() => _proyectos = proyectos);
@@ -365,7 +369,7 @@ class _VistaCompiladorState extends State<VistaCompilador>
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Compilador ESP-IDF & Flasheo Integrado',
+                        'Configuración de compilación',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: tokens.textoPrimario,

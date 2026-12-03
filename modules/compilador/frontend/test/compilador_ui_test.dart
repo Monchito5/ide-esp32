@@ -45,7 +45,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('Compilador ESP-IDF & Flasheo Integrado'),
+        find.text('Configuración de compilación'),
         findsOneWidget,
       );
       expect(find.text('main.c:12:3'), findsOneWidget);

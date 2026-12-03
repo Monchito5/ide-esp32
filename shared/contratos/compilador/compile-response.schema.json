@@ -24,6 +24,12 @@
     "log": { "type": "string", "description": "Salida completa de idf.py" },
     "stdout": { "type": "string" },
     "stderr": { "type": "string" },
+    "program_output": {
+      "type": "array",
+      "description": "Lineas de salida estandar evaluadas (printf, ESP_LOG, Serial.print)",
+      "items": { "type": "string" }
+    },
+    "simulated_build": { "type": "boolean" },
     "projectPath": { "type": "string" },
     "binaryPath": { "type": ["string", "null"], "description": "Ruta al .bin de la app (solo en éxito)" },
     "binaries": {

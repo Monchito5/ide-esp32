@@ -150,8 +150,6 @@ class _VistaEditorState extends State<VistaEditor> {
         final diagnosticos = state.diagnosticosPorLinea;
         final ws = state.espacioTrabajo;
         final int zoomPct = (state.tamanioFuente / 14.0 * 100).toInt();
-        final String targetLabel =
-            ws?.targetIdfSeleccionado.toUpperCase() ?? 'ESP32-S3';
 
         return EditorShortcutWrapper(
           editorState: state,
@@ -524,7 +522,7 @@ class _VistaEditorState extends State<VistaEditor> {
                         ),
                         const SizedBox(width: 12),
                         Text(
-                          'C/C++ ($targetLabel)',
+                          'C/C++',
                           style: TextStyle(
                             fontSize: 11,
                             color: tokens.primario,

@@ -467,3 +467,60 @@ def test_run_process_timeout_corta_ejecucion():
     assert res["timed_out"] is True
     assert res["code"] != 0
     assert duracion < 4.0
+
+
+def test_program_output_en_compilacion_y_sintaxis(tmp_path, monkeypatch):
+    monkeypatch.setenv("COMPILADOR_WORKSPACE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        "compilador_backend.controllers.compile_controller.run_idf",
+        lambda args, cwd=None, **kwargs: {
+            "code": 1,
+            "output": "",
+            "spawn_error": True,
+        },
+    )
+
+    client = TestClient(_crear_app())
+
+    codigo_ok = """
+#include <stdio.h>
+#define META 3
+void app_main(void) {
+  int val = 10 + 5;
+  printf("Hola ESP32 val=%d\\n", val);
+  for (int i = 0; i < META; i++) {
+    printf("Paso %d\\n", i);
+  }
+  ESP_LOGI("APP", "Listo=%s", "OK");
+}
+"""
+    r_ok = client.post(
+        "/api/v1/compilador/compile",
+        json={"projectName": "out_ok", "target": "esp32s3", "code": codigo_ok},
+    )
+    assert r_ok.status_code == 200
+    d_ok = r_ok.json()
+    assert d_ok["success"] is True
+    assert d_ok["simulated_build"] is True
+    assert d_ok["program_output"] == [
+        "Hola ESP32 val=15",
+        "Paso 0",
+        "Paso 1",
+        "Paso 2",
+        "I (APP): Listo=OK",
+    ]
+
+    codigo_err = """
+void app_main(void) {
+  printf("Falta punto y coma\\n")
+}
+"""
+    r_err = client.post(
+        "/api/v1/compilador/compile",
+        json={"projectName": "out_err", "target": "esp32s3", "code": codigo_err},
+    )
+    assert r_err.status_code == 200
+    d_err = r_err.json()
+    assert d_err["success"] is False
+    assert d_err["program_output"] == []
+    assert any(d["line"] == 3 for d in d_err["diagnostics"])

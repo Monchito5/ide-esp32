@@ -31,8 +31,8 @@ void main() {
     await tester.tap(find.text('ESP32-C3 DevKitM-1'));
     await tester.pumpAndSettle();
 
-    // Confirma que el target ESP-IDF cambio a esp32c3
+    // Confirma que el target cambio a esp32c3 y se muestra una sola vez en la barra
     expect(find.textContaining('ESP32-C3 DevKitM-1 (esp32c3)'), findsOneWidget);
-    expect(find.text('SALIDA ESP-IDF (ESP32C3)'), findsOneWidget);
+    expect(find.text('SALIDA'), findsOneWidget);
   });
 }

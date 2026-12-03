@@ -22,6 +22,7 @@ from compilador_backend.utils.idf_workspace import (
     run_idf,
     write_project,
 )
+from compilador_backend.utils.program_output import validate_and_evaluate_c
 from fastapi.responses import JSONResponse
 
 
@@ -137,6 +138,13 @@ def compilar_codigo(body: dict) -> JSONResponse:
             st = run_idf(["set-target", target], cwd=proj_dir)
             log_total += st.get("output", "")
             if st.get("code") != 0:
+                if st.get("spawn_error") and not body.get("requireIdf"):
+                    return _responder_compilacion_local(
+                        files=files,
+                        project_name=project_name,
+                        target=target,
+                        proj_dir=proj_dir,
+                    )
                 msg = (
                     "No se encontro ESP-IDF (idf.py)."
                     if st.get("spawn_error")
@@ -158,6 +166,7 @@ def compilar_codigo(body: dict) -> JSONResponse:
                         "result_summary": msg,
                         "errors": [],
                         "diagnostics": [],
+                        "program_output": [],
                         "log": log_total,
                         "stdout": log_total,
                         "stderr": msg,
@@ -173,6 +182,13 @@ def compilar_codigo(body: dict) -> JSONResponse:
         parsed = parse_compiler_output(build.get("output", ""))
 
         if build.get("code") != 0:
+            if build.get("spawn_error") and not body.get("requireIdf"):
+                return _responder_compilacion_local(
+                    files=files,
+                    project_name=project_name,
+                    target=target,
+                    proj_dir=proj_dir,
+                )
             msg = (
                 "No se encontro ESP-IDF (idf.py)."
                 if build.get("spawn_error")
@@ -195,6 +211,7 @@ def compilar_codigo(body: dict) -> JSONResponse:
                     "result_summary": msg,
                     "errors": parsed,
                     "diagnostics": parsed,
+                    "program_output": [],
                     "log": log_total,
                     "stdout": log_total,
                     "stderr": build.get("output", ""),
@@ -219,11 +236,8 @@ def compilar_codigo(body: dict) -> JSONResponse:
 
         binary_path_str = str(app_bin) if app_bin.is_file() else None
         size_kb = (app_bin.stat().st_size / 1024.0) if app_bin.is_file() else None
-        msg = (
-            f"Compilacion exitosa ({size_kb:.1f} KB)."
-            if size_kb is not None
-            else "Compilacion exitosa."
-        )
+        msg = f"Compilado ({size_kb:.1f} KB)." if size_kb is not None else "Compilado."
+        eval_res = validate_and_evaluate_c(files)
         registrar_ejecucion_bd(
             tipo="compile",
             proyecto=project_name,
@@ -242,6 +256,7 @@ def compilar_codigo(body: dict) -> JSONResponse:
                 "result_summary": msg,
                 "errors": parsed,
                 "diagnostics": parsed,
+                "program_output": eval_res["program_output"],
                 "log": log_total,
                 "stdout": log_total,
                 "stderr": "",
@@ -253,6 +268,79 @@ def compilar_codigo(body: dict) -> JSONResponse:
         )
     finally:
         release_project(project_name)
+
+
+def _responder_compilacion_local(
+    *,
+    files: list[dict],
+    project_name: str,
+    target: str,
+    proj_dir: Path,
+) -> JSONResponse:
+    """Valida sintaxis y evalua stdout del programa cuando idf.py no esta disponible."""
+    eval_res = validate_and_evaluate_c(files)
+    diags = eval_res["diagnostics"]
+    hay_error = any(d.get("severity") == "error" for d in diags)
+    if hay_error:
+        msg = summarize_failure(diags)
+        registrar_ejecucion_bd(
+            tipo="compile",
+            proyecto=project_name,
+            target=target,
+            exito=False,
+            resumen=msg,
+            errores=diags,
+        )
+        _publicar_menu_log(f"[{project_name}] {msg}", "ERROR")
+        return JSONResponse(
+            status_code=200,
+            content={
+                "success": False,
+                "message": msg,
+                "result_summary": msg,
+                "errors": diags,
+                "diagnostics": diags,
+                "program_output": [],
+                "simulated_build": True,
+                "log": "",
+                "stdout": "",
+                "stderr": msg,
+                "projectPath": str(proj_dir),
+                "binaryPath": None,
+                "binaries": [],
+                "target": target,
+            },
+        )
+
+    msg = "Compilado."
+    registrar_ejecucion_bd(
+        tipo="compile",
+        proyecto=project_name,
+        target=target,
+        exito=True,
+        resumen=msg,
+        errores=diags,
+    )
+    _publicar_menu_log(f"[{project_name}] {msg}", "SUCCESS")
+    return JSONResponse(
+        status_code=200,
+        content={
+            "success": True,
+            "message": msg,
+            "result_summary": msg,
+            "errors": diags,
+            "diagnostics": diags,
+            "program_output": eval_res["program_output"],
+            "simulated_build": True,
+            "log": "",
+            "stdout": "",
+            "stderr": "",
+            "projectPath": str(proj_dir),
+            "binaryPath": None,
+            "binaries": [],
+            "target": target,
+        },
+    )
 
 
 def listar_proyectos() -> dict:

@@ -446,7 +446,7 @@ class ArchivoService:
             return ArchivoActionResponse(
                 success=True,
                 action="open_file",
-                result=f"Archivo '{os.path.basename(resolved_path)}' cargado correctamente.",
+                result=f"Archivo '{os.path.basename(resolved_path)}' abierto.",
                 errors=[],
                 files=[resolved_path],
                 content=content,
@@ -476,7 +476,7 @@ class ArchivoService:
             return ArchivoActionResponse(
                 success=True,
                 action="save_file",
-                result=f"Archivo guardado exitosamente en '{resolved_path}'.",
+                result=f"Guardado: '{os.path.basename(resolved_path)}'.",
                 errors=[],
                 files=generated_files,
                 content=req.content,

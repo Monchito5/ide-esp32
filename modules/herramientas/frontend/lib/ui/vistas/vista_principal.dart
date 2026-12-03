@@ -133,13 +133,13 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
                   final ver = r.data?['version'] ?? 'No instalado';
                   _mostrarMensaje(
                     disp
-                        ? 'Espressif ESP-IDF disponible: $ver'
-                        : 'ESP-IDF no detectado (configure IDF_PATH).',
+                        ? 'Toolchain disponible: $ver'
+                        : 'Toolchain no detectado.',
                     esError: !disp,
                   );
                 },
                 icon: const Icon(Icons.developer_board),
-                label: const Text('Estado ESP-IDF'),
+                label: const Text('Estado toolchain'),
               ),
               ElevatedButton.icon(
                 onPressed: () async {
@@ -149,11 +149,11 @@ class _VistaPrincipalState extends State<VistaPrincipal> {
                     return;
                   }
                   _mostrarMensaje(
-                    'Perfiles Espressif soportados: ${r.data?.length ?? 0}',
+                    'Placas soportadas: ${r.data?.length ?? 0}',
                   );
                 },
                 icon: const Icon(Icons.memory),
-                label: const Text('Perfiles ESP-IDF'),
+                label: const Text('Perfiles de placa'),
               ),
             ],
           ),

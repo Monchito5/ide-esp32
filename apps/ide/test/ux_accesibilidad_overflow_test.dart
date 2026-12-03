@@ -27,10 +27,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
       expect(tester.takeException(), isNull, reason: 'Arranque en $tam');
 
-      // Navegar por los 6 destinos del NavigationRail
+      // Navegar por los 5 destinos del NavigationRail
       for (final icono in const <IconData>[
         Icons.folder_open,
-        Icons.precision_manufacturing,
         Icons.computer,
         Icons.show_chart,
         Icons.developer_board,
@@ -125,10 +124,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 150));
     expect(find.textContaining('app_main'), findsOneWidget);
 
-    // Ver -> Mostrar / Ocultar Consola ESP-IDF
+    // Ver -> Mostrar / Ocultar Salida
     await tester.tap(find.text('Ver').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mostrar / Ocultar Consola ESP-IDF'));
+    await tester.tap(find.text('Mostrar / Ocultar Salida'));
     await tester.pump(const Duration(milliseconds: 80));
     expect(find.byTooltip('Limpiar salida'), findsOneWidget);
 

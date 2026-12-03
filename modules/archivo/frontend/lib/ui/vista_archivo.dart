@@ -130,10 +130,9 @@ class _VistaArchivoState extends State<VistaArchivo> {
             EstadoEspacioTrabajoIde.plantillaEspIdfPredeterminada)
         : EstadoEspacioTrabajoIde.plantillaEspIdfPredeterminada;
     _workspace.nuevoDocumento(contenido: contenido);
-    _workspace
-        .registrarLog('Nuevo proyecto ESP-IDF inicializado en el Editor.');
+    _workspace.registrarLog('Nuevo proyecto creado.');
     _workspace.navegarA('editor');
-    _mostrarSnack('Nuevo sketch creado y cargado en el Editor.');
+    _mostrarSnack('Proyecto creado');
   }
 
   Future<void> _accionAbrirArchivo([String? rutaDirecta]) async {
@@ -161,11 +160,11 @@ class _VistaArchivoState extends State<VistaArchivo> {
           archivos.isNotEmpty ? archivos.first.toString() : rutaLimpia;
 
       _workspace.abrirDocumento(ruta: rutaResuelta, contenido: contenido);
-      _workspace.registrarLog('Archivo cargado en Editor: $rutaResuelta');
+      _workspace.registrarLog('Archivo abierto: $rutaResuelta');
       await _cargarSubmenus();
       if (!mounted) return;
       _workspace.navegarA('editor');
-      _mostrarSnack('Archivo cargado en el Editor.');
+      _mostrarSnack('Archivo abierto');
       return;
     }
 
@@ -174,9 +173,9 @@ class _VistaArchivoState extends State<VistaArchivo> {
     if (!mounted) return;
     if (contenidoLocal != null) {
       _workspace.abrirDocumento(ruta: rutaLimpia, contenido: contenidoLocal);
-      _workspace.registrarLog('Archivo local cargado en Editor: $rutaLimpia');
+      _workspace.registrarLog('Archivo abierto: $rutaLimpia');
       _workspace.navegarA('editor');
-      _mostrarSnack('Archivo local cargado en el Editor.');
+      _mostrarSnack('Archivo abierto');
       return;
     }
 
