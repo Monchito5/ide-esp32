@@ -83,8 +83,10 @@ void main() {
       findsOneWidget,
     );
 
-    // 1.3 Navegar a Proyectos (Sketch)
-    await tester.tap(find.byIcon(Icons.build_circle_outlined).first);
+    // 1.3 Navegar a Proyectos (Sketch) desde menú Ver
+    await tester.tap(find.text('Ver').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gestor de Proyectos Sketch'));
     await tester.pump(const Duration(milliseconds: 150));
     expect(
       find.textContaining('Compilar código activo'),

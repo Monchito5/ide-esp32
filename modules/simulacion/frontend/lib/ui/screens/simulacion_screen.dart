@@ -1,5 +1,6 @@
 // Archivo: modules/simulacion/frontend/lib/ui/screens/simulacion_screen.dart
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -508,71 +509,83 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
       },
       child: Container(
         color: tokens.fondo,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _construirBarraControlSuperior(
-              tokens: tokens,
-              enEjecucion: enEjecucion,
-              sinFirmware: sinFirmware,
-              totalDiagnosticos: diagnosticos.length,
-            ),
-            Divider(height: 1, color: tokens.bordeControl.withOpacity(0.4)),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final mostrarInspectorFijo =
-                      _mostrarInspector && constraints.maxWidth >= 900;
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_mostrarPaleta)
-                        SizedBox(
-                          width: 210,
-                          child: _construirPaletaPartes(tokens),
-                        ),
-                      if (_mostrarPaleta)
-                        VerticalDivider(
-                          width: 1,
-                          color: tokens.bordeControl.withOpacity(0.4),
-                        ),
-                      Expanded(
-                        child: _construirAreaLienzo(
-                          tokens: tokens,
-                          enEjecucion: enEjecucion,
-                          redSeleccionada: redSeleccionada,
-                          pinesCorto: pinesCorto,
-                        ),
-                      ),
-                      if (mostrarInspectorFijo)
-                        VerticalDivider(
-                          width: 1,
-                          color: tokens.bordeControl.withOpacity(0.4),
-                        ),
-                      if (mostrarInspectorFijo)
-                        SizedBox(
-                          width: 270,
-                          child: _construirPanelInspector(
-                            tokens: tokens,
-                            diagnosticos: diagnosticos,
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            if (_mostrarDockInferior) ...[
-              Divider(height: 1, color: tokens.bordeControl.withOpacity(0.4)),
-              SizedBox(
-                height: 225,
-                child: _construirDockInferior(
+        child: LayoutBuilder(
+          builder: (context, outerConstraints) {
+            final double altoDock = math.min(
+              225.0,
+              math.max(96.0, outerConstraints.maxHeight * 0.28),
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _construirBarraControlSuperior(
                   tokens: tokens,
-                  diagnosticos: diagnosticos,
+                  enEjecucion: enEjecucion,
+                  sinFirmware: sinFirmware,
+                  totalDiagnosticos: diagnosticos.length,
                 ),
-              ),
-            ],
-          ],
+                Divider(height: 1, color: tokens.bordeControl.withOpacity(0.4)),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final mostrarInspectorFijo =
+                          _mostrarInspector && constraints.maxWidth >= 900;
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_mostrarPaleta)
+                            SizedBox(
+                              width: 210,
+                              child: _construirPaletaPartes(tokens),
+                            ),
+                          if (_mostrarPaleta)
+                            VerticalDivider(
+                              width: 1,
+                              color: tokens.bordeControl.withOpacity(0.4),
+                            ),
+                          Expanded(
+                            child: _construirAreaLienzo(
+                              tokens: tokens,
+                              enEjecucion: enEjecucion,
+                              redSeleccionada: redSeleccionada,
+                              pinesCorto: pinesCorto,
+                            ),
+                          ),
+                          if (mostrarInspectorFijo)
+                            VerticalDivider(
+                              width: 1,
+                              color: tokens.bordeControl.withOpacity(0.4),
+                            ),
+                          if (mostrarInspectorFijo)
+                            SizedBox(
+                              width: 270,
+                              child: _construirPanelInspector(
+                                tokens: tokens,
+                                diagnosticos: diagnosticos,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                if (_mostrarDockInferior &&
+                    outerConstraints.maxHeight >= 220) ...[
+                  Divider(
+                    height: 1,
+                    color: tokens.bordeControl.withOpacity(0.4),
+                  ),
+                  SizedBox(
+                    height: altoDock,
+                    child: _construirDockInferior(
+                      tokens: tokens,
+                      diagnosticos: diagnosticos,
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -587,242 +600,247 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       color: tokens.superficie,
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Tooltip(
-            message: sinFirmware
-                ? 'Falta firmware: compile en Sketch o elija un archivo'
-                : 'Iniciar simulación (F5)',
-            child: FilledButton.icon(
-              key: const Key('sim_btn_iniciar'),
-              onPressed:
-                  (sinFirmware || enEjecucion) ? null : _iniciarSimulacion,
-              style: FilledButton.styleFrom(
-                backgroundColor: tokens.exito,
-                foregroundColor: tokens.sobrePrimario,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Tooltip(
+              message: sinFirmware
+                  ? 'Falta firmware: compile en Sketch o elija un archivo'
+                  : 'Iniciar simulación (F5)',
+              child: FilledButton.icon(
+                key: const Key('sim_btn_iniciar'),
+                onPressed:
+                    (sinFirmware || enEjecucion) ? null : _iniciarSimulacion,
+                style: FilledButton.styleFrom(
+                  backgroundColor: tokens.exito,
+                  foregroundColor: tokens.sobrePrimario,
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.play_arrow, size: 16),
+                label: const Text('Iniciar', style: TextStyle(fontSize: 12)),
+              ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('sim_btn_pausa'),
+              onPressed: enEjecucion ? _pausarSimulacion : null,
+              style: OutlinedButton.styleFrom(
                 visualDensity: VisualDensity.compact,
               ),
-              icon: const Icon(Icons.play_arrow, size: 16),
-              label: const Text('Iniciar', style: TextStyle(fontSize: 12)),
+              icon: const Icon(Icons.pause, size: 15),
+              label: const Text('Pausa', style: TextStyle(fontSize: 12)),
             ),
-          ),
-          OutlinedButton.icon(
-            key: const Key('sim_btn_pausa'),
-            onPressed: enEjecucion ? _pausarSimulacion : null,
-            style: OutlinedButton.styleFrom(
+            OutlinedButton.icon(
+              key: const Key('sim_btn_detener'),
+              onPressed:
+                  (_estadoEjecucion == EstadoEjecucionSimulador.ejecutando ||
+                          _estadoEjecucion == EstadoEjecucionSimulador.pausado)
+                      ? _detenerSimulacion
+                      : null,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.stop, size: 15),
+              label: const Text('Detener', style: TextStyle(fontSize: 12)),
+            ),
+            IconButton(
+              tooltip: 'Reiniciar simulación (Ctrl+F5)',
               visualDensity: VisualDensity.compact,
+              onPressed: sinFirmware ? null : _reiniciarSimulacion,
+              icon: const Icon(Icons.restart_alt, size: 18),
             ),
-            icon: const Icon(Icons.pause, size: 15),
-            label: const Text('Pausa', style: TextStyle(fontSize: 12)),
-          ),
-          OutlinedButton.icon(
-            key: const Key('sim_btn_detener'),
-            onPressed:
-                (_estadoEjecucion == EstadoEjecucionSimulador.ejecutando ||
-                        _estadoEjecucion == EstadoEjecucionSimulador.pausado)
-                    ? _detenerSimulacion
-                    : null,
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
+            DropdownButton<String>(
+              key: const Key('sim_dropdown_firmware'),
+              value: <String>[
+                'blink_esp32s3.bin',
+                'button_led_esp32s3.bin',
+                'pwm_fade_esp32s3.bin',
+                '',
+              ].contains(_diagrama.firmware)
+                  ? _diagrama.firmware
+                  : 'blink_esp32s3.bin',
+              isDense: true,
+              dropdownColor: tokens.superficieElevada,
+              style: TextStyle(color: tokens.textoPrimario, fontSize: 12),
+              items: const [
+                DropdownMenuItem(
+                  value: 'blink_esp32s3.bin',
+                  child: Text('Firmware: blink_esp32s3.bin'),
+                ),
+                DropdownMenuItem(
+                  value: 'button_led_esp32s3.bin',
+                  child: Text('Firmware: button_led_esp32s3.bin'),
+                ),
+                DropdownMenuItem(
+                  value: 'pwm_fade_esp32s3.bin',
+                  child: Text('Firmware: pwm_fade_esp32s3.bin'),
+                ),
+                DropdownMenuItem(
+                  value: '',
+                  child: Text('Firmware: (Sin firmware)'),
+                ),
+              ],
+              onChanged: (val) {
+                if (val == null) return;
+                setState(() {
+                  _diagrama = _diagrama.copyWith(firmware: val);
+                  if (val.isEmpty) {
+                    _detenerSimulacion();
+                    _estadoEjecucion = EstadoEjecucionSimulador.sinFirmware;
+                  } else if (_estadoEjecucion ==
+                      EstadoEjecucionSimulador.sinFirmware) {
+                    _estadoEjecucion = EstadoEjecucionSimulador.listo;
+                  }
+                });
+              },
             ),
-            icon: const Icon(Icons.stop, size: 15),
-            label: const Text('Detener', style: TextStyle(fontSize: 12)),
-          ),
-          IconButton(
-            tooltip: 'Reiniciar simulación (Ctrl+F5)',
-            visualDensity: VisualDensity.compact,
-            onPressed: sinFirmware ? null : _reiniciarSimulacion,
-            icon: const Icon(Icons.restart_alt, size: 18),
-          ),
-          DropdownButton<String>(
-            key: const Key('sim_dropdown_firmware'),
-            value: <String>[
-              'blink_esp32s3.bin',
-              'button_led_esp32s3.bin',
-              'pwm_fade_esp32s3.bin',
-              '',
-            ].contains(_diagrama.firmware)
-                ? _diagrama.firmware
-                : 'blink_esp32s3.bin',
-            isDense: true,
-            dropdownColor: tokens.superficieElevada,
-            style: TextStyle(color: tokens.textoPrimario, fontSize: 12),
-            items: const [
-              DropdownMenuItem(
-                value: 'blink_esp32s3.bin',
-                child: Text('Firmware: blink_esp32s3.bin'),
-              ),
-              DropdownMenuItem(
-                value: 'button_led_esp32s3.bin',
-                child: Text('Firmware: button_led_esp32s3.bin'),
-              ),
-              DropdownMenuItem(
-                value: 'pwm_fade_esp32s3.bin',
-                child: Text('Firmware: pwm_fade_esp32s3.bin'),
-              ),
-              DropdownMenuItem(
-                value: '',
-                child: Text('Firmware: (Sin firmware)'),
-              ),
-            ],
-            onChanged: (val) {
-              if (val == null) return;
-              setState(() {
-                _diagrama = _diagrama.copyWith(firmware: val);
-                if (val.isEmpty) {
-                  _detenerSimulacion();
-                  _estadoEjecucion = EstadoEjecucionSimulador.sinFirmware;
-                } else if (_estadoEjecucion ==
-                    EstadoEjecucionSimulador.sinFirmware) {
-                  _estadoEjecucion = EstadoEjecucionSimulador.listo;
+            PopupMenuButton<String>(
+              key: const Key('sim_menu_plantillas'),
+              tooltip: 'Cargar plantilla de circuito',
+              onSelected: (opcion) {
+                if (opcion == 'blink') {
+                  _cargarPlantilla(
+                    PlantillasCircuito.parpadeoLed(),
+                    'Parpadeo de LED',
+                  );
+                } else if (opcion == 'boton') {
+                  _cargarPlantilla(
+                    PlantillasCircuito.botonYLed(),
+                    'Botón y LED',
+                  );
+                } else if (opcion == 'pwm') {
+                  _cargarPlantilla(
+                    PlantillasCircuito.salidaPwm(),
+                    'Salida PWM',
+                  );
+                } else if (opcion == 'vacio') {
+                  _cargarPlantilla(
+                    const Diagrama(partes: <Parte>[], cables: <Cable>[]),
+                    'Circuito vacío',
+                  );
                 }
-              });
-            },
-          ),
-          PopupMenuButton<String>(
-            key: const Key('sim_menu_plantillas'),
-            tooltip: 'Cargar plantilla de circuito',
-            onSelected: (opcion) {
-              if (opcion == 'blink') {
-                _cargarPlantilla(
-                  PlantillasCircuito.parpadeoLed(),
-                  'Parpadeo de LED',
-                );
-              } else if (opcion == 'boton') {
-                _cargarPlantilla(
-                  PlantillasCircuito.botonYLed(),
-                  'Botón y LED',
-                );
-              } else if (opcion == 'pwm') {
-                _cargarPlantilla(
-                  PlantillasCircuito.salidaPwm(),
-                  'Salida PWM',
-                );
-              } else if (opcion == 'vacio') {
-                _cargarPlantilla(
-                  const Diagrama(partes: <Parte>[], cables: <Cable>[]),
-                  'Circuito vacío',
-                );
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'blink',
-                child: Text('Plantilla: Parpadeo de LED'),
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'blink',
+                  child: Text('Plantilla: Parpadeo de LED'),
+                ),
+                PopupMenuItem(
+                  value: 'boton',
+                  child: Text('Plantilla: Botón y LED'),
+                ),
+                PopupMenuItem(
+                  value: 'pwm',
+                  child: Text('Plantilla: Salida PWM'),
+                ),
+                PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'vacio',
+                  child: Text('Circuito vacío'),
+                ),
+              ],
+              child: Chip(
+                avatar: Icon(Icons.schema, size: 15, color: tokens.primario),
+                label: const Text('Plantillas', style: TextStyle(fontSize: 11)),
+                visualDensity: VisualDensity.compact,
               ),
-              PopupMenuItem(
-                value: 'boton',
-                child: Text('Plantilla: Botón y LED'),
-              ),
-              PopupMenuItem(
-                value: 'pwm',
-                child: Text('Plantilla: Salida PWM'),
-              ),
-              PopupMenuDivider(),
-              PopupMenuItem(
-                value: 'vacio',
-                child: Text('Circuito vacío'),
-              ),
-            ],
-            child: Chip(
-              avatar: Icon(Icons.schema, size: 15, color: tokens.primario),
-              label: const Text('Plantillas', style: TextStyle(fontSize: 11)),
-              visualDensity: VisualDensity.compact,
             ),
-          ),
-          OutlinedButton.icon(
-            key: const Key('sim_btn_wokwi_json'),
-            onPressed: _mostrarDialogoWokwiJson,
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
+            OutlinedButton.icon(
+              key: const Key('sim_btn_wokwi_json'),
+              onPressed: _mostrarDialogoWokwiJson,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.code, size: 15),
+              label: const Text('diagram.json', style: TextStyle(fontSize: 12)),
             ),
-            icon: const Icon(Icons.code, size: 15),
-            label: const Text('diagram.json', style: TextStyle(fontSize: 12)),
-          ),
-          Semantics(
-            liveRegion: true,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: enEjecucion
-                    ? tokens.exito.withOpacity(0.18)
-                    : (sinFirmware
-                        ? tokens.advertencia.withOpacity(0.18)
-                        : tokens.superficieElevada),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
                   color: enEjecucion
-                      ? tokens.exito
+                      ? tokens.exito.withOpacity(0.18)
                       : (sinFirmware
-                          ? tokens.advertencia
-                          : tokens.bordeControl),
+                          ? tokens.advertencia.withOpacity(0.18)
+                          : tokens.superficieElevada),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: enEjecucion
+                        ? tokens.exito
+                        : (sinFirmware
+                            ? tokens.advertencia
+                            : tokens.bordeControl),
+                  ),
+                ),
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _tiempoSimuladoNotifier,
+                  builder: (context, tiempoSeg, _) {
+                    return Text(
+                      enEjecucion
+                          ? 'SIMULANDO · t=${tiempoSeg.toStringAsFixed(1)}s'
+                          : (sinFirmware
+                              ? 'Falta firmware: compile en Sketch o elija un archivo'
+                              : 'MODO EDICIÓN · ${_diagrama.partes.length} partes, ${_diagrama.cables.length} cables'),
+                      style: TemaIde.estiloTabular(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: enEjecucion
+                            ? tokens.exito
+                            : (sinFirmware
+                                ? tokens.advertencia
+                                : tokens.textoPrimario),
+                      ),
+                    );
+                  },
                 ),
               ),
-              child: ValueListenableBuilder<double>(
-                valueListenable: _tiempoSimuladoNotifier,
-                builder: (context, tiempoSeg, _) {
-                  return Text(
-                    enEjecucion
-                        ? 'SIMULANDO · t=${tiempoSeg.toStringAsFixed(1)}s'
-                        : (sinFirmware
-                            ? 'Falta firmware: compile en Sketch o elija un archivo'
-                            : 'MODO EDICIÓN · ${_diagrama.partes.length} partes, ${_diagrama.cables.length} cables'),
-                    style: TemaIde.estiloTabular(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: enEjecucion
-                          ? tokens.exito
-                          : (sinFirmware
-                              ? tokens.advertencia
-                              : tokens.textoPrimario),
-                    ),
-                  );
-                },
+            ),
+            IconButton(
+              tooltip: _mostrarPaleta ? 'Ocultar Partes' : 'Mostrar Partes',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() => _mostrarPaleta = !_mostrarPaleta),
+              icon: Icon(
+                Icons.view_sidebar_outlined,
+                size: 18,
+                color:
+                    _mostrarPaleta ? tokens.primario : tokens.textoSecundario,
               ),
             ),
-          ),
-          IconButton(
-            tooltip: _mostrarPaleta ? 'Ocultar Partes' : 'Mostrar Partes',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => setState(() => _mostrarPaleta = !_mostrarPaleta),
-            icon: Icon(
-              Icons.view_sidebar_outlined,
-              size: 18,
-              color: _mostrarPaleta ? tokens.primario : tokens.textoSecundario,
+            IconButton(
+              tooltip:
+                  _mostrarInspector ? 'Ocultar Inspector' : 'Mostrar Inspector',
+              visualDensity: VisualDensity.compact,
+              onPressed: () =>
+                  setState(() => _mostrarInspector = !_mostrarInspector),
+              icon: Icon(
+                Icons.tune,
+                size: 18,
+                color: _mostrarInspector
+                    ? tokens.primario
+                    : tokens.textoSecundario,
+              ),
             ),
-          ),
-          IconButton(
-            tooltip:
-                _mostrarInspector ? 'Ocultar Inspector' : 'Mostrar Inspector',
-            visualDensity: VisualDensity.compact,
-            onPressed: () =>
-                setState(() => _mostrarInspector = !_mostrarInspector),
-            icon: Icon(
-              Icons.tune,
-              size: 18,
-              color:
-                  _mostrarInspector ? tokens.primario : tokens.textoSecundario,
+            IconButton(
+              tooltip: _mostrarDockInferior
+                  ? 'Ocultar Dock Inferior'
+                  : 'Mostrar Dock Inferior',
+              visualDensity: VisualDensity.compact,
+              onPressed: () =>
+                  setState(() => _mostrarDockInferior = !_mostrarDockInferior),
+              icon: Icon(
+                Icons.dock_outlined,
+                size: 18,
+                color: _mostrarDockInferior
+                    ? tokens.primario
+                    : tokens.textoSecundario,
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: _mostrarDockInferior
-                ? 'Ocultar Dock Inferior'
-                : 'Mostrar Dock Inferior',
-            visualDensity: VisualDensity.compact,
-            onPressed: () =>
-                setState(() => _mostrarDockInferior = !_mostrarDockInferior),
-            icon: Icon(
-              Icons.dock_outlined,
-              size: 18,
-              color: _mostrarDockInferior
-                  ? tokens.primario
-                  : tokens.textoSecundario,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -929,128 +947,133 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           color: tokens.superficieElevada,
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ChoiceChip(
-                label: const Text('Seleccionar (V)',
-                    style: TextStyle(fontSize: 11)),
-                selected: _herramienta == HerramientaLienzo.seleccionar,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(
-                  () => _herramienta = HerramientaLienzo.seleccionar,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ChoiceChip(
+                  label: const Text('Seleccionar (V)',
+                      style: TextStyle(fontSize: 11)),
+                  selected: _herramienta == HerramientaLienzo.seleccionar,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(
+                    () => _herramienta = HerramientaLienzo.seleccionar,
+                  ),
                 ),
-              ),
-              ChoiceChip(
-                label: const Text('Cable (W)', style: TextStyle(fontSize: 11)),
-                selected: _herramienta == HerramientaLienzo.cable,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) =>
-                    setState(() => _herramienta = HerramientaLienzo.cable),
-              ),
-              ChoiceChip(
-                label: const Text('Mano (H)', style: TextStyle(fontSize: 11)),
-                selected: _herramienta == HerramientaLienzo.mano,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) =>
-                    setState(() => _herramienta = HerramientaLienzo.mano),
-              ),
-              IconButton(
-                key: const Key('sim_btn_deshacer'),
-                tooltip: 'Deshacer (Ctrl+Z)',
-                visualDensity: VisualDensity.compact,
-                onPressed: _historial.puedeDeshacer ? _deshacer : null,
-                icon: const Icon(Icons.undo, size: 17),
-              ),
-              IconButton(
-                key: const Key('sim_btn_rehacer'),
-                tooltip: 'Rehacer (Ctrl+Y)',
-                visualDensity: VisualDensity.compact,
-                onPressed: _historial.puedeRehacer ? _rehacer : null,
-                icon: const Icon(Icons.redo, size: 17),
-              ),
-              IconButton(
-                key: const Key('sim_btn_rotar'),
-                tooltip: 'Rotar 90° (R)',
-                visualDensity: VisualDensity.compact,
-                onPressed: (!enEjecucion && _idParteSeleccionada != null)
-                    ? _rotarSeleccionada
-                    : null,
-                icon: const Icon(Icons.rotate_right, size: 17),
-              ),
-              IconButton(
-                key: const Key('sim_btn_eliminar'),
-                tooltip: 'Eliminar selección (Supr)',
-                visualDensity: VisualDensity.compact,
-                onPressed: (!enEjecucion &&
-                        (_idParteSeleccionada != null ||
-                            _idCableSeleccionado != null))
-                    ? _eliminarSeleccion
-                    : null,
-                icon: Icon(Icons.delete_outline, size: 17, color: tokens.error),
-              ),
-              DropdownButton<String>(
-                value: _colorCableActivo,
-                isDense: true,
-                dropdownColor: tokens.superficieElevada,
-                items: _coloresCable
-                    .map(
-                      (c) => DropdownMenuItem<String>(
-                        value: c,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: tokens.colorCable(c),
-                                shape: BoxShape.circle,
+                ChoiceChip(
+                  label:
+                      const Text('Cable (W)', style: TextStyle(fontSize: 11)),
+                  selected: _herramienta == HerramientaLienzo.cable,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) =>
+                      setState(() => _herramienta = HerramientaLienzo.cable),
+                ),
+                ChoiceChip(
+                  label: const Text('Mano (H)', style: TextStyle(fontSize: 11)),
+                  selected: _herramienta == HerramientaLienzo.mano,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) =>
+                      setState(() => _herramienta = HerramientaLienzo.mano),
+                ),
+                IconButton(
+                  key: const Key('sim_btn_deshacer'),
+                  tooltip: 'Deshacer (Ctrl+Z)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _historial.puedeDeshacer ? _deshacer : null,
+                  icon: const Icon(Icons.undo, size: 17),
+                ),
+                IconButton(
+                  key: const Key('sim_btn_rehacer'),
+                  tooltip: 'Rehacer (Ctrl+Y)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _historial.puedeRehacer ? _rehacer : null,
+                  icon: const Icon(Icons.redo, size: 17),
+                ),
+                IconButton(
+                  key: const Key('sim_btn_rotar'),
+                  tooltip: 'Rotar 90° (R)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: (!enEjecucion && _idParteSeleccionada != null)
+                      ? _rotarSeleccionada
+                      : null,
+                  icon: const Icon(Icons.rotate_right, size: 17),
+                ),
+                IconButton(
+                  key: const Key('sim_btn_eliminar'),
+                  tooltip: 'Eliminar selección (Supr)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: (!enEjecucion &&
+                          (_idParteSeleccionada != null ||
+                              _idCableSeleccionado != null))
+                      ? _eliminarSeleccion
+                      : null,
+                  icon:
+                      Icon(Icons.delete_outline, size: 17, color: tokens.error),
+                ),
+                DropdownButton<String>(
+                  value: _colorCableActivo,
+                  isDense: true,
+                  dropdownColor: tokens.superficieElevada,
+                  items: _coloresCable
+                      .map(
+                        (c) => DropdownMenuItem<String>(
+                          value: c,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: tokens.colorCable(c),
+                                  shape: BoxShape.circle,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              'Cable: $c',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: tokens.textoPrimario,
+                              const SizedBox(width: 5),
+                              Text(
+                                'Cable: $c',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: tokens.textoPrimario,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _colorCableActivo = v);
-                },
-              ),
-              IconButton(
-                tooltip: 'Alejar (-)',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _ajustarZoom(_zoom - 0.2),
-                icon: const Icon(Icons.zoom_out, size: 17),
-              ),
-              Text(
-                '${(_zoom * 100).round()}%',
-                style: TemaIde.estiloTabular(
-                  fontSize: 11,
-                  color: tokens.textoPrimario,
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _colorCableActivo = v);
+                  },
                 ),
-              ),
-              IconButton(
-                tooltip: 'Acercar (+)',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _ajustarZoom(_zoom + 0.2),
-                icon: const Icon(Icons.zoom_in, size: 17),
-              ),
-              TextButton(
-                onPressed: () => _ajustarZoom(1.0),
-                child: const Text('Ajustar', style: TextStyle(fontSize: 11)),
-              ),
-            ],
+                IconButton(
+                  tooltip: 'Alejar (-)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _ajustarZoom(_zoom - 0.2),
+                  icon: const Icon(Icons.zoom_out, size: 17),
+                ),
+                Text(
+                  '${(_zoom * 100).round()}%',
+                  style: TemaIde.estiloTabular(
+                    fontSize: 11,
+                    color: tokens.textoPrimario,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Acercar (+)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _ajustarZoom(_zoom + 0.2),
+                  icon: const Icon(Icons.zoom_in, size: 17),
+                ),
+                TextButton(
+                  onPressed: () => _ajustarZoom(1.0),
+                  child: const Text('Ajustar', style: TextStyle(fontSize: 11)),
+                ),
+              ],
+            ),
           ),
         ),
         // Lienzo interactivo con capas
@@ -1550,37 +1573,40 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             color: tokens.superficieElevada,
-            child: Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                ChoiceChip(
-                  key: const Key('sim_dock_tab_gpio'),
-                  label:
-                      const Text('Tabla GPIO', style: TextStyle(fontSize: 11)),
-                  selected: _tabDockInferior == 0,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => _tabDockInferior = 0),
-                ),
-                ChoiceChip(
-                  key: const Key('sim_dock_tab_serial'),
-                  label: const Text('Terminal serie',
-                      style: TextStyle(fontSize: 11)),
-                  selected: _tabDockInferior == 1,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => _tabDockInferior = 1),
-                ),
-                ChoiceChip(
-                  key: const Key('sim_dock_tab_registro'),
-                  label: Text(
-                    'Registro (${_registroEventos.length})',
-                    style: const TextStyle(fontSize: 11),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ChoiceChip(
+                    key: const Key('sim_dock_tab_gpio'),
+                    label: const Text('Tabla GPIO',
+                        style: TextStyle(fontSize: 11)),
+                    selected: _tabDockInferior == 0,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() => _tabDockInferior = 0),
                   ),
-                  selected: _tabDockInferior == 2,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => _tabDockInferior = 2),
-                ),
-              ],
+                  ChoiceChip(
+                    key: const Key('sim_dock_tab_serial'),
+                    label: const Text('Terminal serie',
+                        style: TextStyle(fontSize: 11)),
+                    selected: _tabDockInferior == 1,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() => _tabDockInferior = 1),
+                  ),
+                  ChoiceChip(
+                    key: const Key('sim_dock_tab_registro'),
+                    label: Text(
+                      'Registro (${_registroEventos.length})',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    selected: _tabDockInferior == 2,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() => _tabDockInferior = 2),
+                  ),
+                ],
+              ),
             ),
           ),
           Expanded(

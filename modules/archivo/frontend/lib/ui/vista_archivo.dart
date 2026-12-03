@@ -337,6 +337,7 @@ class _VistaArchivoState extends State<VistaArchivo> {
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           FilledButton.icon(
                             key: const Key('archivo_btn_nuevo'),
@@ -357,42 +358,68 @@ class _VistaArchivoState extends State<VistaArchivo> {
                             label: const Text('Guardar'),
                           ),
                           ElevatedButton.icon(
-                            onPressed: () =>
-                                _accionGuardar(forzarGuardarComo: true),
-                            icon: const Icon(Icons.save_as, size: 16),
-                            label: const Text('Guardar como'),
-                          ),
-                          ElevatedButton.icon(
                             onPressed: _accionNuevoArchivoEnProyecto,
                             icon: const Icon(Icons.note_add, size: 16),
                             label: const Text('Nuevo archivo en proyecto'),
                           ),
-                          OutlinedButton.icon(
-                            onPressed: _accionRecargar,
-                            icon: const Icon(Icons.refresh, size: 16),
-                            label: const Text('Recargar'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _accionCerrar,
-                            icon: const Icon(Icons.close, size: 16),
-                            label: const Text('Cerrar'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _accionInfoSketch,
-                            icon: const Icon(Icons.info_outline, size: 16),
-                            label: const Text('Info sketch'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () async {
-                              final r = await widget.api.limpiarRecientes();
-                              if (!mounted) return;
-                              if (r.ok) {
-                                setState(() => _recientes = const []);
-                                _mostrarSnack('Lista de recientes limpiada.');
+                          PopupMenuButton<String>(
+                            key: const Key('archivo_menu_mas'),
+                            tooltip: 'Más acciones sobre el archivo',
+                            onSelected: (accion) async {
+                              switch (accion) {
+                                case 'guardar_como':
+                                  await _accionGuardar(forzarGuardarComo: true);
+                                  break;
+                                case 'recargar':
+                                  await _accionRecargar();
+                                  break;
+                                case 'info':
+                                  await _accionInfoSketch();
+                                  break;
+                                case 'limpiar_recientes':
+                                  final r = await widget.api.limpiarRecientes();
+                                  if (!mounted) return;
+                                  if (r.ok) {
+                                    setState(() => _recientes = const []);
+                                    _mostrarSnack(
+                                        'Lista de recientes limpiada.');
+                                  }
+                                  break;
+                                case 'cerrar':
+                                  await _accionCerrar();
+                                  break;
                               }
                             },
-                            icon: const Icon(Icons.delete_outline, size: 16),
-                            label: const Text('Limpiar recientes'),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'guardar_como',
+                                child: Text('Guardar como...'),
+                              ),
+                              PopupMenuItem(
+                                value: 'recargar',
+                                child: Text('Recargar desde disco'),
+                              ),
+                              PopupMenuItem(
+                                value: 'info',
+                                child: Text('Información del sketch'),
+                              ),
+                              PopupMenuItem(
+                                value: 'limpiar_recientes',
+                                child: Text('Limpiar recientes'),
+                              ),
+                              PopupMenuDivider(),
+                              PopupMenuItem(
+                                value: 'cerrar',
+                                child: Text('Cerrar documento'),
+                              ),
+                            ],
+                            child: IgnorePointer(
+                              child: OutlinedButton.icon(
+                                onPressed: () {},
+                                icon: const Icon(Icons.more_horiz, size: 16),
+                                label: const Text('Más acciones'),
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -402,122 +429,139 @@ class _VistaArchivoState extends State<VistaArchivo> {
               ),
               const SizedBox(height: 14),
               Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Archivos recientes (${_recientes.length})',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 8),
-                              Expanded(
-                                child: _cargando
-                                    ? const Center(
-                                        child: CircularProgressIndicator())
-                                    : _recientes.isEmpty
-                                        ? Center(
-                                            child: Text(
-                                              'Sin archivos recientes.\nUsa "Abrir archivo" o "Guardar como".',
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                  color:
-                                                      tokens.textoSecundario),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cardRecientes = Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Archivos recientes (${_recientes.length})',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Expanded(
+                              child: _cargando
+                                  ? const Center(
+                                      child: CircularProgressIndicator())
+                                  : _recientes.isEmpty
+                                      ? Center(
+                                          child: Text(
+                                            'Sin archivos recientes.\nUsa "Abrir archivo" o "Guardar como".',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              color: tokens.textoSecundario,
                                             ),
-                                          )
-                                        : ListView.builder(
-                                            itemCount: _recientes.length,
-                                            itemBuilder: (context, i) {
-                                              final ruta = _recientes[i];
-                                              return ListTile(
-                                                dense: true,
-                                                leading: Icon(Icons.description,
-                                                    color: tokens.primario),
-                                                title: Text(ruta
-                                                    .split(RegExp(r'[\\/]'))
-                                                    .last),
-                                                subtitle: Text(
-                                                  ruta,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                                trailing: const Icon(
-                                                    Icons.open_in_new,
-                                                    size: 16),
-                                                onTap: () =>
-                                                    _accionAbrirArchivo(ruta),
-                                              );
-                                            },
                                           ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Proyectos en Sketchbook (${_proyectosSketchbook.length})',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 8),
-                              Expanded(
-                                child: _proyectosSketchbook.isEmpty
-                                    ? Center(
-                                        child: Text(
-                                          'Sin proyectos guardados en sketchbook aún.',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                              color: tokens.textoSecundario),
+                                        )
+                                      : ListView.builder(
+                                          itemCount: _recientes.length,
+                                          itemBuilder: (context, i) {
+                                            final ruta = _recientes[i];
+                                            return ListTile(
+                                              dense: true,
+                                              leading: Icon(
+                                                Icons.description,
+                                                color: tokens.primario,
+                                              ),
+                                              title: Text(
+                                                ruta
+                                                    .split(RegExp(r'[\\/]'))
+                                                    .last,
+                                              ),
+                                              subtitle: Text(
+                                                ruta,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                              trailing: const Icon(
+                                                Icons.open_in_new,
+                                                size: 16,
+                                              ),
+                                              onTap: () =>
+                                                  _accionAbrirArchivo(ruta),
+                                            );
+                                          },
                                         ),
-                                      )
-                                    : ListView.builder(
-                                        itemCount: _proyectosSketchbook.length,
-                                        itemBuilder: (context, i) {
-                                          final p = _proyectosSketchbook[i];
-                                          final nombre =
-                                              p['name']?.toString() ??
-                                                  'Proyecto';
-                                          final ruta =
-                                              p['main_file']?.toString() ??
-                                                  p['path']?.toString() ??
-                                                  '';
-                                          return ListTile(
-                                            dense: true,
-                                            leading: Icon(Icons.folder,
-                                                color: tokens.secundario),
-                                            title: Text(nombre),
-                                            subtitle: Text(
-                                              ruta,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            onTap: ruta.isNotEmpty
-                                                ? () =>
-                                                    _accionAbrirArchivo(ruta)
-                                                : null,
-                                          );
-                                        },
-                                      ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
+                    );
+                    final cardSketchbook = Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Proyectos en Sketchbook (${_proyectosSketchbook.length})',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Expanded(
+                              child: _proyectosSketchbook.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'Sin proyectos guardados en sketchbook aún.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: tokens.textoSecundario,
+                                        ),
+                                      ),
+                                    )
+                                  : ListView.builder(
+                                      itemCount: _proyectosSketchbook.length,
+                                      itemBuilder: (context, i) {
+                                        final p = _proyectosSketchbook[i];
+                                        final nombre =
+                                            p['name']?.toString() ?? 'Proyecto';
+                                        final ruta =
+                                            p['main_file']?.toString() ??
+                                                p['path']?.toString() ??
+                                                '';
+                                        return ListTile(
+                                          dense: true,
+                                          leading: Icon(
+                                            Icons.folder,
+                                            color: tokens.secundario,
+                                          ),
+                                          title: Text(nombre),
+                                          subtitle: Text(
+                                            ruta,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          onTap: ruta.isNotEmpty
+                                              ? () => _accionAbrirArchivo(ruta)
+                                              : null,
+                                        );
+                                      },
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                    if (constraints.maxWidth >= 720) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: cardRecientes),
+                          const SizedBox(width: 12),
+                          Expanded(child: cardSketchbook),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: cardRecientes),
+                        const SizedBox(height: 10),
+                        Expanded(child: cardSketchbook),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],

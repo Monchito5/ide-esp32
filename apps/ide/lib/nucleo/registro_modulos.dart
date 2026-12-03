@@ -21,7 +21,7 @@ import 'package:sketch_ui/sketch_ui.dart';
 List<ModuloIde> construirModulos() {
   return <ModuloIde>[
     ModuloArchivo(),
-    ModuloEditor(),
+    ModuloEditor(mostrarMenuLocal: false),
     ModuloSketch(),
     ModuloHerramientas(),
     ModuloMenuLog(),

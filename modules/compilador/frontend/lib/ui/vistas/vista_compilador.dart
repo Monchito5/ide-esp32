@@ -57,6 +57,7 @@ class _VistaCompiladorState extends State<VistaCompilador>
   bool _flasheando = false;
   bool _buscandoComponentes = false;
   bool _consultandoFlash = false;
+  bool _mostrarAvanzadas = false;
 
   String _estadoSalud = 'Consultando toolchain ESP-IDF...';
   bool _idfDisponible = false;
@@ -413,21 +414,6 @@ class _VistaCompiladorState extends State<VistaCompilador>
                     children: [
                       SizedBox(
                         width: 170,
-                        child: TextField(
-                          controller: _proyectoCtrl,
-                          style: TextStyle(
-                            color: tokens.textoPrimario,
-                            fontSize: 12,
-                          ),
-                          decoration: const InputDecoration(
-                            labelText: 'Proyecto workspace',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 170,
                         child: InputDecorator(
                           decoration: const InputDecoration(
                             labelText: 'Target',
@@ -519,58 +505,7 @@ class _VistaCompiladorState extends State<VistaCompilador>
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 130,
-                        child: InputDecorator(
-                          decoration: const InputDecoration(
-                            labelText: 'Baudios',
-                            isDense: true,
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<int>(
-                              isDense: true,
-                              isExpanded: true,
-                              value: _baudrate,
-                              dropdownColor: tokens.superficieSecundaria,
-                              style: TextStyle(
-                                color: tokens.textoPrimario,
-                                fontSize: 12,
-                              ),
-                              items: const [115200, 460800, 921600]
-                                  .map(
-                                    (b) => DropdownMenuItem<int>(
-                                      value: b,
-                                      child: Text('$b'),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => _baudrate = val);
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
                       const SizedBox(width: 10),
-                      OutlinedButton.icon(
-                        key: const Key('compilador_btn_verificar_chip'),
-                        onPressed:
-                            _verificandoChip ? null : _verificarChipEsptool,
-                        icon: _verificandoChip
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.usb, size: 16),
-                        label: const Text('Verificar Chip'),
-                      ),
-                      const SizedBox(width: 8),
                       FilledButton.icon(
                         key: const Key('compilador_btn_compilar'),
                         onPressed: _compilando ? null : _compilarCodigoActivo,
@@ -592,9 +527,100 @@ class _VistaCompiladorState extends State<VistaCompilador>
                         icon: const Icon(Icons.flash_on, size: 16),
                         label: const Text('Flashear'),
                       ),
+                      const SizedBox(width: 8),
+                      FilterChip(
+                        key: const Key('compilador_chip_avanzadas'),
+                        selected: _mostrarAvanzadas,
+                        visualDensity: VisualDensity.compact,
+                        avatar: Icon(
+                          Icons.tune,
+                          size: 15,
+                          color: _mostrarAvanzadas
+                              ? tokens.sobrePrimario
+                              : tokens.textoSecundario,
+                        ),
+                        label: const Text('Opciones avanzadas'),
+                        onSelected: (v) =>
+                            setState(() => _mostrarAvanzadas = v),
+                      ),
                     ],
                   ),
                 ),
+                if (_mostrarAvanzadas) ...[
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 170,
+                          child: TextField(
+                            controller: _proyectoCtrl,
+                            style: TextStyle(
+                              color: tokens.textoPrimario,
+                              fontSize: 12,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Proyecto workspace',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 130,
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'Baudios',
+                              isDense: true,
+                            ),
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<int>(
+                                isDense: true,
+                                isExpanded: true,
+                                value: _baudrate,
+                                dropdownColor: tokens.superficieSecundaria,
+                                style: TextStyle(
+                                  color: tokens.textoPrimario,
+                                  fontSize: 12,
+                                ),
+                                items: const [115200, 460800, 921600]
+                                    .map(
+                                      (b) => DropdownMenuItem<int>(
+                                        value: b,
+                                        child: Text('$b'),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (val) {
+                                  if (val != null) {
+                                    setState(() => _baudrate = val);
+                                  }
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        OutlinedButton.icon(
+                          key: const Key('compilador_btn_verificar_chip'),
+                          onPressed:
+                              _verificandoChip ? null : _verificarChipEsptool,
+                          icon: _verificandoChip
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.usb, size: 16),
+                          label: const Text('Verificar Chip'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (_infoChip != null) ...[
                   const SizedBox(height: 8),
                   Container(
@@ -684,98 +710,107 @@ class _VistaCompiladorState extends State<VistaCompilador>
     TokensIde tokens,
     List<DiagnosticoCompilacionIde> diags,
   ) {
-    return Row(
-      children: [
-        Expanded(
-          flex: 2,
-          child: Material(
-            color: tokens.superficiePrimaria,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: tokens.borde),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: diags.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Sin errores ni advertencias de compilación.',
-                        style: TextStyle(
-                          color: tokens.textoSecundario,
-                          fontSize: 12,
-                        ),
-                      ),
-                    )
-                  : ListView.separated(
-                      itemCount: diags.length,
-                      separatorBuilder: (_, __) => Divider(color: tokens.borde),
-                      itemBuilder: (context, index) {
-                        final d = diags[index];
-                        final color = d.severidad == 'warning'
-                            ? tokens.advertencia
-                            : d.severidad == 'info'
-                                ? tokens.acento
-                                : tokens.error;
-                        return ListTile(
-                          dense: true,
-                          leading: Icon(
-                            d.severidad == 'warning'
-                                ? Icons.warning_amber
-                                : Icons.error_outline,
-                            color: color,
-                            size: 18,
-                          ),
-                          title: Text(
-                            '${d.archivo}:${d.linea}:${d.columna}',
-                            style: TextStyle(
-                              color: tokens.textoPrimario,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
-                            ),
-                          ),
-                          subtitle: Text(
-                            d.mensaje,
-                            style: TextStyle(
-                              color: tokens.textoSecundario,
-                              fontSize: 12,
-                            ),
-                          ),
-                          trailing: const Icon(Icons.open_in_new, size: 16),
-                          onTap: () => _ws.irADiagnostico(d),
-                        );
-                      },
-                    ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          flex: 3,
-          child: Material(
-            color: tokens.superficiePrimaria,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: tokens.borde),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: ListView.builder(
-                itemCount: _logs.length,
+    final panelDiagnosticos = Material(
+      color: tokens.superficiePrimaria,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: tokens.borde),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: diags.isEmpty
+            ? Center(
+                child: Text(
+                  'Sin errores ni advertencias de compilación.',
+                  style: TextStyle(
+                    color: tokens.textoSecundario,
+                    fontSize: 12,
+                  ),
+                ),
+              )
+            : ListView.separated(
+                itemCount: diags.length,
+                separatorBuilder: (_, __) => Divider(color: tokens.borde),
                 itemBuilder: (context, index) {
-                  return Text(
-                    _logs[index],
-                    style: TextStyle(
-                      color: tokens.textoPrimario,
-                      fontFamily: 'monospace',
-                      fontSize: 11,
+                  final d = diags[index];
+                  final color = d.severidad == 'warning'
+                      ? tokens.advertencia
+                      : d.severidad == 'info'
+                          ? tokens.acento
+                          : tokens.error;
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(
+                      d.severidad == 'warning'
+                          ? Icons.warning_amber
+                          : Icons.error_outline,
+                      color: color,
+                      size: 18,
                     ),
+                    title: Text(
+                      '${d.archivo}:${d.linea}:${d.columna}',
+                      style: TextStyle(
+                        color: tokens.textoPrimario,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                    ),
+                    subtitle: Text(
+                      d.mensaje,
+                      style: TextStyle(
+                        color: tokens.textoSecundario,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.open_in_new, size: 16),
+                    onTap: () => _ws.irADiagnostico(d),
                   );
                 },
               ),
-            ),
-          ),
+      ),
+    );
+    final panelLogs = Material(
+      color: tokens.superficiePrimaria,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: tokens.borde),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: ListView.builder(
+          itemCount: _logs.length,
+          itemBuilder: (context, index) {
+            return Text(
+              _logs[index],
+              style: TextStyle(
+                color: tokens.textoPrimario,
+                fontFamily: 'monospace',
+                fontSize: 11,
+              ),
+            );
+          },
         ),
-      ],
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 760) {
+          return Row(
+            children: [
+              Expanded(flex: 2, child: panelDiagnosticos),
+              const SizedBox(width: 8),
+              Expanded(flex: 3, child: panelLogs),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            Expanded(flex: 2, child: panelDiagnosticos),
+            const SizedBox(height: 8),
+            Expanded(flex: 3, child: panelLogs),
+          ],
+        );
+      },
     );
   }
 
