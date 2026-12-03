@@ -129,7 +129,7 @@ class ValidadorElectrico {
         .toSet();
 
     for (final parte in diagrama.partes) {
-      if (parte.tipo.contains('led')) {
+      if (parte.tipo == 'ide-led') {
         final redAnodo = ConstructorRedes.redDePin('${parte.id}:A', redes);
         final redCatodo = ConstructorRedes.redDePin('${parte.id}:C', redes);
         final conectado = redAnodo.length > 1 || redCatodo.length > 1;
@@ -145,6 +145,36 @@ class ValidadorElectrico {
                 mensaje:
                     'El LED (${parte.id}) no tiene resistencia en serie y podría dañarse. Agregue una resistencia',
                 pinesImplicados: <String>{'${parte.id}:A', '${parte.id}:C'},
+                idParteImplicada: parte.id,
+              ),
+            );
+          }
+        }
+      } else if (parte.tipo == 'ide-rgb-led') {
+        final redCom = ConstructorRedes.redDePin('${parte.id}:COM', redes);
+        final redR = ConstructorRedes.redDePin('${parte.id}:R', redes);
+        final redG = ConstructorRedes.redDePin('${parte.id}:G', redes);
+        final redB = ConstructorRedes.redDePin('${parte.id}:B', redes);
+        final conectado = redR.length > 1 || redG.length > 1 || redB.length > 1;
+        if (conectado) {
+          final tieneResistencia = <String>{
+            ...redCom,
+            ...redR,
+            ...redG,
+            ...redB,
+          }.any((ep) => idsResistencias.contains(ep.split(':').first));
+          if (!tieneResistencia) {
+            hallazgos.add(
+              DiagnosticoElectrico(
+                codigo: 'LED_SIN_RESISTENCIA',
+                gravedad: GravedadDiagnostico.advertencia,
+                mensaje:
+                    'El LED RGB (${parte.id}) no tiene resistencia en serie y podría dañarse. Agregue una resistencia',
+                pinesImplicados: <String>{
+                  '${parte.id}:R',
+                  '${parte.id}:G',
+                  '${parte.id}:B',
+                },
                 idParteImplicada: parte.id,
               ),
             );

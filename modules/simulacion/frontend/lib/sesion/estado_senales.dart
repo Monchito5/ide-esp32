@@ -59,6 +59,10 @@ class EstadoSenales {
   final Map<String, ValueNotifier<NivelSenal>> _niveles =
       <String, ValueNotifier<NivelSenal>>{};
   final Map<String, double> _ciclosTrabajo = <String, double>{};
+  final Map<String, ValueNotifier<double>> _ciclosNotifier =
+      <String, ValueNotifier<double>>{};
+  final Map<String, ValueNotifier<double>> _analogicos =
+      <String, ValueNotifier<double>>{};
 
   /// Devuelve el notificador del pin (formato "idParte:pin"); nace en estado flotante.
   ValueListenable<NivelSenal> nivelDe(String pin) {
@@ -66,6 +70,37 @@ class EstadoSenales {
       pin,
       () => ValueNotifier<NivelSenal>(NivelSenal.flotante),
     );
+  }
+
+  /// Notificador de ciclo de trabajo / intensidad (0.0..1.0) para animaciones sin reasignar listas.
+  ValueListenable<double> cicloListenableDe(String pin) {
+    return _ciclosNotifier.putIfAbsent(
+      pin,
+      () => ValueNotifier<double>(_ciclosTrabajo[pin] ?? 1.0),
+    );
+  }
+
+  /// Notificador normalizado (0.0..1.0) para potenciometros y sensores analogicos.
+  ValueListenable<double> analogicoDe(String clave, {double inicial = 0.5}) {
+    return _analogicos.putIfAbsent(
+      clave,
+      () => ValueNotifier<double>(inicial.clamp(0.0, 1.0)),
+    );
+  }
+
+  double valorAnalogico(String clave, {double defecto = 0.5}) {
+    return _analogicos[clave]?.value ?? defecto.clamp(0.0, 1.0);
+  }
+
+  void fijarValorAnalogico(String clave, double valor) {
+    final acotado = valor.clamp(0.0, 1.0).toDouble();
+    final notif = _analogicos.putIfAbsent(
+      clave,
+      () => ValueNotifier<double>(acotado),
+    );
+    if ((notif.value - acotado).abs() > 0.001) {
+      notif.value = acotado;
+    }
   }
 
   NivelSenal valorActual(String pin) {
@@ -78,7 +113,12 @@ class EstadoSenales {
   /// Aplica un lote de eventos recibido del servidor o del motor local.
   void aplicarLote(Iterable<EventoSenal> eventos) {
     for (final evento in eventos) {
-      _ciclosTrabajo[evento.pin] = evento.cicloTrabajo.clamp(0.0, 1.0);
+      final nuevoCiclo = evento.cicloTrabajo.clamp(0.0, 1.0).toDouble();
+      _ciclosTrabajo[evento.pin] = nuevoCiclo;
+      final cicloNotif = _ciclosNotifier[evento.pin];
+      if (cicloNotif != null && (cicloNotif.value - nuevoCiclo).abs() > 0.005) {
+        cicloNotif.value = nuevoCiclo;
+      }
       final notificador = _niveles.putIfAbsent(
         evento.pin,
         () => ValueNotifier<NivelSenal>(NivelSenal.flotante),
@@ -89,11 +129,12 @@ class EstadoSenales {
     }
   }
 
-  /// Propaga niveles logicos a traves de las redes electricas y resistencias en serie.
+  /// Propaga niveles logicos a traves de las redes electricas, sensores y resistencias en serie.
   void propagarDesdeDiagrama({
     required Diagrama diagrama,
     required Map<String, NivelSenal> pinesMcuActivos,
     required Set<String> pulsadoresPresionados,
+    Map<String, double> ciclosMcu = const <String, double>{},
   }) {
     final constructor = ConstructorRedes();
     for (final c in diagrama.cables) {
@@ -108,13 +149,12 @@ class EstadoSenales {
     }
     final redes = constructor.construir();
 
-    final lote = <EventoSenal>[];
-    final nivelPorRed = <int, NivelSenal>{};
+    final Map<String, EventoSenal> eventosPorPin = <String, EventoSenal>{};
 
-    for (int idx = 0; idx < redes.length; idx++) {
-      final red = redes[idx];
+    for (final red in redes) {
       bool conduceAlto = false;
       bool conduceBajo = false;
+      double cicloRed = 1.0;
 
       for (final ep in red) {
         final segs = ep.split(':');
@@ -128,6 +168,9 @@ class EstadoSenales {
           final niv = pinesMcuActivos[ep]!;
           if (niv == NivelSenal.alto) conduceAlto = true;
           if (niv == NivelSenal.bajo) conduceBajo = true;
+          if (ciclosMcu.containsKey(ep)) {
+            cicloRed = ciclosMcu[ep]!.clamp(0.0, 1.0).toDouble();
+          }
         }
       }
 
@@ -139,10 +182,62 @@ class EstadoSenales {
       } else if (conduceBajo) {
         nivelRed = NivelSenal.bajo;
       }
-      nivelPorRed[idx] = nivelRed;
 
       for (final ep in red) {
-        lote.add(EventoSenal(pin: ep, nivel: nivelRed));
+        eventosPorPin[ep] =
+            EventoSenal(pin: ep, nivel: nivelRed, cicloTrabajo: cicloRed);
+      }
+    }
+
+    // Evaluar potenciometros y sensores activos cuando estan energizados
+    for (final p in diagrama.partes) {
+      if (p.tipo == 'ide-potentiometer') {
+        final vcc = eventosPorPin['${p.id}:VCC']?.nivel ?? NivelSenal.flotante;
+        final gnd = eventosPorPin['${p.id}:GND']?.nivel ?? NivelSenal.flotante;
+        if (vcc == NivelSenal.alto && gnd == NivelSenal.bajo) {
+          final defPos =
+              ((double.tryParse(p.attrs['posicion'] ?? '50') ?? 50.0) / 100.0)
+                  .clamp(0.0, 1.0);
+          final pos = valorAnalogico(p.id, defecto: defPos);
+          final sig = '${p.id}:SIG';
+          final redSig = ConstructorRedes.redDePin(sig, redes);
+          final nivelPot = pos >= 0.2 ? NivelSenal.alto : NivelSenal.bajo;
+          for (final ep in (redSig.isEmpty ? <String>[sig] : redSig)) {
+            final actual = eventosPorPin[ep]?.nivel ?? NivelSenal.flotante;
+            if (actual != NivelSenal.conflicto) {
+              eventosPorPin[ep] = EventoSenal(
+                pin: ep,
+                nivel: nivelPot,
+                cicloTrabajo: pos,
+              );
+            }
+          }
+        }
+      } else if (p.tipo == 'ide-hc-sr04' || p.tipo == 'ide-dht22') {
+        final vcc = eventosPorPin['${p.id}:VCC']?.nivel ?? NivelSenal.flotante;
+        final gnd = eventosPorPin['${p.id}:GND']?.nivel ?? NivelSenal.flotante;
+        if (vcc == NivelSenal.alto && gnd == NivelSenal.bajo) {
+          final pinSalida =
+              p.tipo == 'ide-hc-sr04' ? '${p.id}:ECHO' : '${p.id}:SDA';
+          final redOut = ConstructorRedes.redDePin(pinSalida, redes);
+          final double cicloSensor = p.tipo == 'ide-hc-sr04'
+              ? (((double.tryParse(p.attrs['distancia_cm'] ?? '50') ?? 50.0) /
+                      200.0)
+                  .clamp(0.1, 1.0))
+              : (((double.tryParse(p.attrs['temperatura_c'] ?? '24') ?? 24.0) /
+                      50.0)
+                  .clamp(0.1, 1.0));
+          for (final ep in (redOut.isEmpty ? <String>[pinSalida] : redOut)) {
+            if ((eventosPorPin[ep]?.nivel ?? NivelSenal.flotante) ==
+                NivelSenal.flotante) {
+              eventosPorPin[ep] = EventoSenal(
+                pin: ep,
+                nivel: NivelSenal.alto,
+                cicloTrabajo: cicloSensor,
+              );
+            }
+          }
+        }
       }
     }
 
@@ -153,25 +248,27 @@ class EstadoSenales {
         final p2 = '${p.id}:2';
         final red1 = ConstructorRedes.redDePin(p1, redes);
         final red2 = ConstructorRedes.redDePin(p2, redes);
-        final n1 =
-            lote.where((e) => e.pin == p1).map((e) => e.nivel).firstOrNull ??
-                NivelSenal.flotante;
-        final n2 =
-            lote.where((e) => e.pin == p2).map((e) => e.nivel).firstOrNull ??
-                NivelSenal.flotante;
+        final e1 = eventosPorPin[p1];
+        final e2 = eventosPorPin[p2];
+        final n1 = e1?.nivel ?? NivelSenal.flotante;
+        final n2 = e2?.nivel ?? NivelSenal.flotante;
         if (n1 != NivelSenal.flotante && n2 == NivelSenal.flotante) {
+          final ciclo = e1?.cicloTrabajo ?? 1.0;
           for (final ep in red2) {
-            lote.add(EventoSenal(pin: ep, nivel: n1));
+            eventosPorPin[ep] =
+                EventoSenal(pin: ep, nivel: n1, cicloTrabajo: ciclo);
           }
         } else if (n2 != NivelSenal.flotante && n1 == NivelSenal.flotante) {
+          final ciclo = e2?.cicloTrabajo ?? 1.0;
           for (final ep in red1) {
-            lote.add(EventoSenal(pin: ep, nivel: n2));
+            eventosPorPin[ep] =
+                EventoSenal(pin: ep, nivel: n2, cicloTrabajo: ciclo);
           }
         }
       }
     }
 
-    aplicarLote(lote);
+    aplicarLote(eventosPorPin.values);
   }
 
   /// Evalua si un LED ("idLed") tiene su anodo en ALTO y su catodo en BAJO.
@@ -181,20 +278,65 @@ class EstadoSenales {
     return anodo == NivelSenal.alto && catodo == NivelSenal.bajo;
   }
 
+  /// Evalua canales R, G y B encendidos de un LED RGB.
+  ({bool r, bool g, bool b}) canalesLedRgb(
+    String idLed, {
+    bool catodoComun = true,
+  }) {
+    final com = valorActual('$idLed:COM');
+    if (catodoComun) {
+      if (com != NivelSenal.bajo) return (r: false, g: false, b: false);
+      return (
+        r: valorActual('$idLed:R') == NivelSenal.alto,
+        g: valorActual('$idLed:G') == NivelSenal.alto,
+        b: valorActual('$idLed:B') == NivelSenal.alto,
+      );
+    }
+    if (com != NivelSenal.alto) return (r: false, g: false, b: false);
+    return (
+      r: valorActual('$idLed:R') == NivelSenal.bajo,
+      g: valorActual('$idLed:G') == NivelSenal.bajo,
+      b: valorActual('$idLed:B') == NivelSenal.bajo,
+    );
+  }
+
+  /// Evalua si el buzzer piezoeléctrico recibe tensión polarizada positiva.
+  bool buzzerEncendido(String idBuzzer) {
+    final p1 = valorActual('$idBuzzer:1');
+    final p2 = valorActual('$idBuzzer:2');
+    return (p1 == NivelSenal.alto && p2 == NivelSenal.bajo) ||
+        (p1 == NivelSenal.bajo && p2 == NivelSenal.alto);
+  }
+
   void reiniciarTodo() {
     for (final notifier in _niveles.values) {
       notifier.value = NivelSenal.flotante;
+    }
+    for (final cicloNotif in _ciclosNotifier.values) {
+      cicloNotif.value = 1.0;
     }
     _ciclosTrabajo.clear();
   }
 
   /// Libera notificadores huerfanos cuando se eliminan partes o cambia la plantilla.
-  void sincronizarClaves(Set<String> clavesActivas) {
+  void sincronizarClaves(
+    Set<String> clavesActivas, {
+    Set<String>? idsPartesActivas,
+  }) {
     final huerfanas =
         _niveles.keys.where((k) => !clavesActivas.contains(k)).toList();
     for (final clave in huerfanas) {
       _niveles.remove(clave)?.dispose();
+      _ciclosNotifier.remove(clave)?.dispose();
       _ciclosTrabajo.remove(clave);
+    }
+    if (idsPartesActivas != null) {
+      final analogosHuerfanos = _analogicos.keys
+          .where((id) => !idsPartesActivas.contains(id))
+          .toList();
+      for (final id in analogosHuerfanos) {
+        _analogicos.remove(id)?.dispose();
+      }
     }
   }
 
@@ -202,6 +344,15 @@ class EstadoSenales {
     for (final notifier in _niveles.values) {
       notifier.dispose();
     }
+    for (final cicloNotif in _ciclosNotifier.values) {
+      cicloNotif.dispose();
+    }
+    for (final analogNotif in _analogicos.values) {
+      analogNotif.dispose();
+    }
     _niveles.clear();
+    _ciclosNotifier.clear();
+    _analogicos.clear();
+    _ciclosTrabajo.clear();
   }
 }

@@ -179,11 +179,148 @@ class CatalogoPartes {
     ],
   );
 
+  static const DefinicionParte potenciometro = DefinicionParte(
+    tipo: 'ide-potentiometer',
+    nombre: 'Potenciómetro Rotativo',
+    categoria: CategoriaParte.entradas,
+    ancho: 76.8,
+    alto: 67.2,
+    pines: <PinCircuito>[
+      PinCircuito(nombre: 'GND', dx: 9.6, dy: 67.2, funcion: 'tierra'),
+      PinCircuito(nombre: 'SIG', dx: 38.4, dy: 67.2, funcion: 'analogico'),
+      PinCircuito(nombre: 'VCC', dx: 67.2, dy: 67.2, funcion: 'alimentacion'),
+    ],
+    atributos: <DefinicionAtributo>[
+      DefinicionAtributo(
+        clave: 'value',
+        etiqueta: 'Resistencia total (Ω)',
+        tipo: TipoAtributo.enumerado,
+        valorPredeterminado: '10000',
+        opciones: <String>['1000', '10000', '50000', '100000'],
+        ayuda: 'Valor nominal del potenciómetro en ohmios',
+      ),
+      DefinicionAtributo(
+        clave: 'posicion',
+        etiqueta: 'Posición inicial (%)',
+        tipo: TipoAtributo.enumerado,
+        valorPredeterminado: '50',
+        opciones: <String>['0', '25', '50', '75', '100'],
+        ayuda: 'Porcentaje inicial de recorrido del cursor analógico',
+      ),
+    ],
+  );
+
+  static const DefinicionParte ledRgb = DefinicionParte(
+    tipo: 'ide-rgb-led',
+    nombre: 'LED RGB',
+    categoria: CategoriaParte.salidas,
+    ancho: 86.4,
+    alto: 67.2,
+    pines: <PinCircuito>[
+      PinCircuito(nombre: 'R', dx: 9.6, dy: 67.2, funcion: 'anodo_rojo'),
+      PinCircuito(nombre: 'COM', dx: 28.8, dy: 67.2, funcion: 'comun'),
+      PinCircuito(nombre: 'G', dx: 57.6, dy: 67.2, funcion: 'anodo_verde'),
+      PinCircuito(nombre: 'B', dx: 76.8, dy: 67.2, funcion: 'anodo_azul'),
+    ],
+    atributos: <DefinicionAtributo>[
+      DefinicionAtributo(
+        clave: 'common',
+        etiqueta: 'Configuración común',
+        tipo: TipoAtributo.enumerado,
+        valorPredeterminado: 'cathode',
+        opciones: <String>['cathode', 'anode'],
+        ayuda: 'Cátodo común a GND o ánodo común a 3V3',
+      ),
+    ],
+  );
+
+  static const DefinicionParte buzzer = DefinicionParte(
+    tipo: 'ide-buzzer',
+    nombre: 'Buzzer Piezoeléctrico',
+    categoria: CategoriaParte.salidas,
+    ancho: 57.6,
+    alto: 57.6,
+    pines: <PinCircuito>[
+      PinCircuito(nombre: '1', dx: 19.2, dy: 57.6, funcion: 'positivo'),
+      PinCircuito(nombre: '2', dx: 38.4, dy: 57.6, funcion: 'negativo'),
+    ],
+    atributos: <DefinicionAtributo>[
+      DefinicionAtributo(
+        clave: 'tono_hz',
+        etiqueta: 'Frecuencia base (Hz)',
+        tipo: TipoAtributo.enumerado,
+        valorPredeterminado: '1000',
+        opciones: <String>['440', '880', '1000', '2000'],
+        ayuda: 'Frecuencia de referencia visual del zumbador',
+      ),
+    ],
+  );
+
+  static const DefinicionParte sensorUltrasonico = DefinicionParte(
+    tipo: 'ide-hc-sr04',
+    nombre: 'Sensor Ultrasónico HC-SR04',
+    categoria: CategoriaParte.entradas,
+    ancho: 96.0,
+    alto: 67.2,
+    pines: <PinCircuito>[
+      PinCircuito(nombre: 'VCC', dx: 9.6, dy: 67.2, funcion: 'alimentacion'),
+      PinCircuito(nombre: 'TRIG', dx: 38.4, dy: 67.2, funcion: 'disparo'),
+      PinCircuito(nombre: 'ECHO', dx: 67.2, dy: 67.2, funcion: 'eco'),
+      PinCircuito(nombre: 'GND', dx: 86.4, dy: 67.2, funcion: 'tierra'),
+    ],
+    atributos: <DefinicionAtributo>[
+      DefinicionAtributo(
+        clave: 'distancia_cm',
+        etiqueta: 'Distancia medida (cm)',
+        tipo: TipoAtributo.enumerado,
+        valorPredeterminado: '50',
+        opciones: <String>['10', '25', '50', '100', '200'],
+        ayuda: 'Distancia simulada al obstáculo en centímetros',
+      ),
+    ],
+  );
+
+  static const DefinicionParte sensorDht22 = DefinicionParte(
+    tipo: 'ide-dht22',
+    nombre: 'Sensor Temp/Humedad DHT22',
+    categoria: CategoriaParte.entradas,
+    ancho: 67.2,
+    alto: 67.2,
+    pines: <PinCircuito>[
+      PinCircuito(nombre: 'VCC', dx: 9.6, dy: 67.2, funcion: 'alimentacion'),
+      PinCircuito(nombre: 'SDA', dx: 38.4, dy: 67.2, funcion: 'datos'),
+      PinCircuito(nombre: 'GND', dx: 57.6, dy: 67.2, funcion: 'tierra'),
+    ],
+    atributos: <DefinicionAtributo>[
+      DefinicionAtributo(
+        clave: 'temperatura_c',
+        etiqueta: 'Temperatura (°C)',
+        tipo: TipoAtributo.enumerado,
+        valorPredeterminado: '24',
+        opciones: <String>['15', '24', '30', '40'],
+        ayuda: 'Temperatura ambiente simulada',
+      ),
+      DefinicionAtributo(
+        clave: 'humedad_pct',
+        etiqueta: 'Humedad relativa (%)',
+        tipo: TipoAtributo.enumerado,
+        valorPredeterminado: '55',
+        opciones: <String>['30', '55', '75', '90'],
+        ayuda: 'Humedad relativa simulada',
+      ),
+    ],
+  );
+
   static const List<DefinicionParte> todas = <DefinicionParte>[
     placaEsp32DevKit,
     led,
     resistencia,
     pulsador,
+    potenciometro,
+    ledRgb,
+    buzzer,
+    sensorUltrasonico,
+    sensorDht22,
   ];
 
   static DefinicionParte obtener(String tipo) {

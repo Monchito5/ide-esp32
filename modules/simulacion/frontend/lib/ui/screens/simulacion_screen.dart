@@ -48,6 +48,8 @@ class SimulacionScreen extends StatefulWidget {
 }
 
 class _SimulacionScreenState extends State<SimulacionScreen> {
+  static const double kZoomMinimo = 0.5;
+  static const double kZoomMaximo = 2.5;
   static const List<String> _coloresCable = <String>[
     'green',
     'red',
@@ -111,7 +113,17 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
     _estadoEjecucion = _diagrama.firmware.trim().isEmpty
         ? EstadoEjecucionSimulador.sinFirmware
         : EstadoEjecucionSimulador.listo;
+    _inicializarAnalogicosDesdeDiagrama();
     _recalcularSenales();
+  }
+
+  void _inicializarAnalogicosDesdeDiagrama() {
+    for (final p in _diagrama.partes) {
+      if (p.tipo == 'ide-potentiometer') {
+        final pct = double.tryParse(p.attrs['posicion'] ?? '50') ?? 50.0;
+        _estadoSenales.fijarValorAnalogico(p.id, (pct / 100.0).clamp(0.0, 1.0));
+      }
+    }
   }
 
   @override
@@ -163,7 +175,9 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
 
   void _recalcularSenales() {
     final clavesActivas = <String>{};
+    final idsPartesActivas = <String>{};
     for (final p in _diagrama.partes) {
+      idsPartesActivas.add(p.id);
       for (final pin in CatalogoPartes.obtener(p.tipo).pines) {
         clavesActivas.add('${p.id}:${pin.nombre}');
       }
@@ -172,11 +186,41 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
       clavesActivas.add(c.desde);
       clavesActivas.add(c.hasta);
     }
-    _estadoSenales.sincronizarClaves(clavesActivas);
+    _estadoSenales.sincronizarClaves(
+      clavesActivas,
+      idsPartesActivas: idsPartesActivas,
+    );
+
+    final ciclosMcu = <String, double>{};
+    if (_estadoEjecucion == EstadoEjecucionSimulador.ejecutando) {
+      final pots =
+          _diagrama.partes.where((p) => p.tipo == 'ide-potentiometer').toList();
+      if (pots.isNotEmpty) {
+        final pot = pots.first;
+        final defPct = double.tryParse(pot.attrs['posicion'] ?? '50') ?? 50.0;
+        final pos =
+            _estadoSenales.valorAnalogico(pot.id, defecto: defPct / 100.0);
+        ciclosMcu['esp:GPIO2'] = pos;
+        ciclosMcu['esp:GPIO4'] = pos;
+        ciclosMcu['esp:GPIO5'] = pos;
+        if (_diagrama.firmware == 'adc_pot_esp32s3.bin') {
+          _pinesMcuActivos['esp:GPIO2'] =
+              pos >= 0.15 ? NivelSenal.alto : NivelSenal.bajo;
+          _pinesMcuActivos['esp:GPIO5'] =
+              pos >= 0.5 ? NivelSenal.alto : NivelSenal.bajo;
+        }
+      } else if (_diagrama.firmware == 'pwm_fade_esp32s3.bin') {
+        final fase = ((_tiempoSimuladoSeg * 2).round() % 4 + 1) * 0.25;
+        ciclosMcu['esp:GPIO2'] = fase;
+        ciclosMcu['esp:GPIO4'] = (1.25 - fase).clamp(0.25, 1.0);
+      }
+    }
+
     _estadoSenales.propagarDesdeDiagrama(
       diagrama: _diagrama,
       pinesMcuActivos: _pinesMcuActivos,
       pulsadoresPresionados: _pulsadoresPresionados,
+      ciclosMcu: ciclosMcu,
     );
   }
 
@@ -186,6 +230,9 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
     setState(() {
       _estadoEjecucion = EstadoEjecucionSimulador.ejecutando;
       _pinesMcuActivos['esp:GPIO2'] = NivelSenal.alto;
+      if (_diagrama.firmware == 'pwm_fade_esp32s3.bin') {
+        _pinesMcuActivos['esp:GPIO4'] = NivelSenal.alto;
+      }
     });
     _recalcularSenales();
     _registrarLog(
@@ -207,9 +254,17 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
         return;
       }
       _tiempoSimuladoSeg += 0.5 * _diagrama.velocidad;
-      final actual = _pinesMcuActivos['esp:GPIO2'] ?? NivelSenal.bajo;
-      _pinesMcuActivos['esp:GPIO2'] =
-          actual == NivelSenal.alto ? NivelSenal.bajo : NivelSenal.alto;
+      if (_diagrama.firmware == 'pwm_fade_esp32s3.bin' ||
+          _diagrama.firmware == 'adc_pot_esp32s3.bin') {
+        if (_diagrama.firmware == 'pwm_fade_esp32s3.bin') {
+          _pinesMcuActivos['esp:GPIO2'] = NivelSenal.alto;
+          _pinesMcuActivos['esp:GPIO4'] = NivelSenal.alto;
+        }
+      } else {
+        final actual = _pinesMcuActivos['esp:GPIO2'] ?? NivelSenal.bajo;
+        _pinesMcuActivos['esp:GPIO2'] =
+            actual == NivelSenal.alto ? NivelSenal.bajo : NivelSenal.alto;
+      }
       _tiempoSimuladoNotifier.value = _tiempoSimuladoSeg;
       _recalcularSenales();
     });
@@ -253,6 +308,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
           ? EstadoEjecucionSimulador.sinFirmware
           : EstadoEjecucionSimulador.listo;
     });
+    _inicializarAnalogicosDesdeDiagrama();
     _recalcularSenales();
     _registrarLog('Plantilla cargada: $nombre.');
   }
@@ -264,6 +320,11 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
     final attrsIniciales = <String, String>{
       for (final a in def.atributos) a.clave: a.valorPredeterminado,
     };
+    if (def.tipo == 'ide-potentiometer') {
+      final pct = double.tryParse(attrsIniciales['posicion'] ?? '50') ?? 50.0;
+      _estadoSenales.fijarValorAnalogico(
+          nuevoId, (pct / 100.0).clamp(0.0, 1.0));
+    }
     final offset = (_diagrama.partes.length % 5) * 28.8;
     final nuevaParte = Parte(
       id: nuevoId,
@@ -356,7 +417,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   }
 
   void _ajustarZoom(double nuevoZoom) {
-    final z = nuevoZoom.clamp(0.25, 4.0);
+    final z = nuevoZoom.clamp(kZoomMinimo, kZoomMaximo).toDouble();
     setState(() {
       _zoom = z;
       _vistaCtrl.value = Matrix4.identity()..scale(z);
@@ -658,6 +719,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                 'blink_esp32s3.bin',
                 'button_led_esp32s3.bin',
                 'pwm_fade_esp32s3.bin',
+                'adc_pot_esp32s3.bin',
                 '',
               ].contains(_diagrama.firmware)
                   ? _diagrama.firmware
@@ -677,6 +739,10 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                 DropdownMenuItem(
                   value: 'pwm_fade_esp32s3.bin',
                   child: Text('Firmware: pwm_fade_esp32s3.bin'),
+                ),
+                DropdownMenuItem(
+                  value: 'adc_pot_esp32s3.bin',
+                  child: Text('Firmware: adc_pot_esp32s3.bin'),
                 ),
                 DropdownMenuItem(
                   value: '',
@@ -716,6 +782,11 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                     PlantillasCircuito.salidaPwm(),
                     'Salida PWM',
                   );
+                } else if (opcion == 'adc_pot') {
+                  _cargarPlantilla(
+                    PlantillasCircuito.potenciometroYLed(),
+                    'Potenciómetro ADC + LED + Buzzer',
+                  );
                 } else if (opcion == 'vacio') {
                   _cargarPlantilla(
                     const Diagrama(partes: <Parte>[], cables: <Cable>[]),
@@ -735,6 +806,10 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                 PopupMenuItem(
                   value: 'pwm',
                   child: Text('Plantilla: Salida PWM'),
+                ),
+                PopupMenuItem(
+                  value: 'adc_pot',
+                  child: Text('Plantilla: Potenciómetro ADC + LED + Buzzer'),
                 ),
                 PopupMenuDivider(),
                 PopupMenuItem(
@@ -895,11 +970,23 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                       leading: Icon(
                         def.tipo.contains('esp32')
                             ? Icons.developer_board
-                            : (def.tipo.contains('led')
-                                ? Icons.lightbulb_outline
-                                : (def.tipo.contains('resistor')
-                                    ? Icons.linear_scale
-                                    : Icons.touch_app)),
+                            : (def.tipo.contains('rgb-led')
+                                ? Icons.palette_outlined
+                                : (def.tipo.contains('led')
+                                    ? Icons.lightbulb_outline
+                                    : (def.tipo.contains('resistor')
+                                        ? Icons.linear_scale
+                                        : (def.tipo.contains('potentiometer')
+                                            ? Icons.tune
+                                            : (def.tipo.contains('buzzer')
+                                                ? Icons.volume_up_outlined
+                                                : (def.tipo.contains('hc-sr04')
+                                                    ? Icons.sensors
+                                                    : (def.tipo
+                                                            .contains('dht22')
+                                                        ? Icons.thermostat
+                                                        : Icons
+                                                            .touch_app))))))),
                         color: tokens.primario,
                         size: 18,
                       ),
@@ -1052,7 +1139,9 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                 IconButton(
                   tooltip: 'Alejar (-)',
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => _ajustarZoom(_zoom - 0.2),
+                  onPressed: _zoom > kZoomMinimo + 0.01
+                      ? () => _ajustarZoom(_zoom - 0.2)
+                      : null,
                   icon: const Icon(Icons.zoom_out, size: 17),
                 ),
                 Text(
@@ -1065,7 +1154,9 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                 IconButton(
                   tooltip: 'Acercar (+)',
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => _ajustarZoom(_zoom + 0.2),
+                  onPressed: _zoom < kZoomMaximo - 0.01
+                      ? () => _ajustarZoom(_zoom + 0.2)
+                      : null,
                   icon: const Icon(Icons.zoom_in, size: 17),
                 ),
                 TextButton(
@@ -1084,9 +1175,18 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                 key: const Key('sim_lienzo_interactivo'),
                 transformationController: _vistaCtrl,
                 panEnabled: _herramienta == HerramientaLienzo.mano,
-                minScale: 0.25,
-                maxScale: 4.0,
+                minScale: kZoomMinimo,
+                maxScale: kZoomMaximo,
                 boundaryMargin: const EdgeInsets.all(200),
+                onInteractionEnd: (_) {
+                  final escala = _vistaCtrl.value
+                      .getMaxScaleOnAxis()
+                      .clamp(kZoomMinimo, kZoomMaximo)
+                      .toDouble();
+                  if ((escala - _zoom).abs() > 0.01) {
+                    setState(() => _zoom = escala);
+                  }
+                },
                 child: SizedBox(
                   width: 1200,
                   height: 720,
@@ -1192,17 +1292,41 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                             },
                             alTocarPin: _manejarToquePin,
                             alAlternarPulsador: () {
+                              final bool activo;
+                              if (_pulsadoresPresionados.contains(parte.id)) {
+                                _pulsadoresPresionados.remove(parte.id);
+                                activo = false;
+                              } else {
+                                _pulsadoresPresionados.add(parte.id);
+                                activo = true;
+                              }
                               setState(() {
-                                if (_pulsadoresPresionados.contains(parte.id)) {
-                                  _pulsadoresPresionados.remove(parte.id);
-                                } else {
-                                  _pulsadoresPresionados.add(parte.id);
+                                if (_diagrama.firmware ==
+                                    'button_led_esp32s3.bin') {
+                                  _pinesMcuActivos['esp:GPIO2'] = activo
+                                      ? NivelSenal.alto
+                                      : NivelSenal.bajo;
+                                }
+                                _registroEventos.add(
+                                  '[t=${_tiempoSimuladoSeg.toStringAsFixed(1)}s] Pulsador ${parte.id}: ${activo ? "PRESIONADO (1)" : "LIBERADO (0)"}',
+                                );
+                                if (_registroEventos.length > 300) {
+                                  _registroEventos.removeAt(0);
                                 }
                               });
                               _recalcularSenales();
-                              _registrarLog(
-                                'Pulsador ${parte.id}: ${_pulsadoresPresionados.contains(parte.id) ? "PRESIONADO (1)" : "LIBERADO (0)"}',
+                            },
+                            alAjustarAnalogico: (valor, finalizado) {
+                              _estadoSenales.fijarValorAnalogico(
+                                parte.id,
+                                valor,
                               );
+                              _recalcularSenales();
+                              if (finalizado) {
+                                _registrarLog(
+                                  'Potenciómetro ${parte.id}: ${(valor * 100).round()}% (${(valor * 3.3).toStringAsFixed(1)}V).',
+                                );
+                              }
                             },
                           ),
                         ),
@@ -1377,6 +1501,14 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                         .toList(),
                     onChanged: (nuevo) {
                       if (nuevo == null) return;
+                      if (parte.tipo == 'ide-potentiometer' &&
+                          attr.clave == 'posicion') {
+                        final pct = double.tryParse(nuevo) ?? 50.0;
+                        _estadoSenales.fijarValorAnalogico(
+                          parte.id,
+                          (pct / 100.0).clamp(0.0, 1.0),
+                        );
+                      }
                       _aplicarComando(
                         ComandoActualizarAtributoParte(
                           idParte: parte.id,
@@ -1406,6 +1538,47 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
                     },
                   ),
           ),
+        if (parte.tipo == 'ide-potentiometer') ...[
+          const SizedBox(height: 6),
+          ValueListenableBuilder<double>(
+            valueListenable: _estadoSenales.analogicoDe(parte.id),
+            builder: (context, valorPot, _) {
+              final pct = (valorPot * 100).round();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Cursor del potenciómetro: $pct% (${(valorPot * 3.3).toStringAsFixed(2)} V)',
+                    style: TemaIde.estiloTabular(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textoPrimario,
+                    ),
+                  ),
+                  Semantics(
+                    label: 'Cursor del potenciómetro',
+                    child: Slider(
+                      key: Key('sim_slider_pot_${parte.id}'),
+                      value: valorPot.clamp(0.0, 1.0),
+                      min: 0.0,
+                      max: 1.0,
+                      divisions: 20,
+                      onChanged: (v) {
+                        _estadoSenales.fijarValorAnalogico(parte.id, v);
+                        _recalcularSenales();
+                      },
+                      onChangeEnd: (v) {
+                        _registrarLog(
+                          'Potenciómetro ${parte.id}: ${(v * 100).round()}%.',
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
         const Divider(),
         Text(
           'PINES DE ${parte.id.toUpperCase()}',
@@ -1649,53 +1822,64 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
             Builder(
               builder: (context) {
                 final ep = 'esp:${pin.nombre}';
-                final niv = _estadoSenales.valorActual(ep);
-                final duty = (_estadoSenales.cicloTrabajoDe(ep) * 100).round();
-                return InkWell(
-                  onTap: () {
-                    setState(() => _idParteSeleccionada = 'esp');
-                  },
-                  child: Container(
-                    width: 210,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: tokens.fondo,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: tokens.bordeControl.withOpacity(0.6),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            pin.nombre,
-                            overflow: TextOverflow.ellipsis,
-                            style: TemaIde.estiloTabular(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold,
-                              color: tokens.textoPrimario,
+                return AnimatedBuilder(
+                  animation: Listenable.merge(<Listenable>[
+                    _estadoSenales.nivelDe(ep),
+                    _estadoSenales.cicloListenableDe(ep),
+                  ]),
+                  builder: (context, _) {
+                    final niv = _estadoSenales.valorActual(ep);
+                    final duty =
+                        (_estadoSenales.cicloTrabajoDe(ep) * 100).round();
+                    return InkWell(
+                      onTap: () {
+                        setState(() => _idParteSeleccionada = 'esp');
+                      },
+                      child: Container(
+                        width: 210,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.fondo,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: tokens.bordeControl.withOpacity(0.6),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                pin.nombre,
+                                overflow: TextOverflow.ellipsis,
+                                style: TemaIde.estiloTabular(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: tokens.textoPrimario,
+                                ),
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${niv.simbolo} · $duty%',
+                              style: TemaIde.estiloTabular(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: niv == NivelSenal.alto
+                                    ? tokens.senalAlta
+                                    : (niv == NivelSenal.bajo
+                                        ? tokens.senalBaja
+                                        : tokens.textoSecundario),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${niv.simbolo} · $duty%',
-                          style: TemaIde.estiloTabular(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: niv == NivelSenal.alto
-                                ? tokens.senalAlta
-                                : (niv == NivelSenal.bajo
-                                    ? tokens.senalBaja
-                                    : tokens.textoSecundario),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 );
               },
             ),

@@ -322,6 +322,35 @@ void main() {
           FormatoDiagramaWokwi.aJsonString(diagrama, usarTiposWokwi: true);
       expect(exportadoWokwi, contains('"wokwi-esp32-devkit-v1"'));
       expect(exportadoWokwi, contains('"wokwi-led"'));
+
+      const jsonNuevos = '''
+{
+  "version": 1,
+  "author": "Comunidad",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": 10, "left": 20, "attrs": {} },
+    { "type": "wokwi-rgb-led", "id": "rgb1", "top": 40, "left": 90, "attrs": {} },
+    { "type": "wokwi-buzzer", "id": "bz1", "top": 70, "left": 140, "attrs": {} },
+    { "type": "wokwi-hc-sr04", "id": "us1", "top": 100, "left": 200, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht1", "top": 130, "left": 260, "attrs": {} }
+  ],
+  "connections": []
+}
+''';
+      final diagNuevos = FormatoDiagramaWokwi.desdeJsonString(jsonNuevos);
+      expect(diagNuevos.buscarParte('pot1')!.tipo, 'ide-potentiometer');
+      expect(diagNuevos.buscarParte('rgb1')!.tipo, 'ide-rgb-led');
+      expect(diagNuevos.buscarParte('bz1')!.tipo, 'ide-buzzer');
+      expect(diagNuevos.buscarParte('us1')!.tipo, 'ide-hc-sr04');
+      expect(diagNuevos.buscarParte('dht1')!.tipo, 'ide-dht22');
+      final reexportado =
+          FormatoDiagramaWokwi.aJsonString(diagNuevos, usarTiposWokwi: true);
+      expect(reexportado, contains('"wokwi-potentiometer"'));
+      expect(reexportado, contains('"wokwi-rgb-led"'));
+      expect(reexportado, contains('"wokwi-buzzer"'));
+      expect(reexportado, contains('"wokwi-hc-sr04"'));
+      expect(reexportado, contains('"wokwi-dht22"'));
     });
   });
 
@@ -388,6 +417,97 @@ void main() {
 
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
       semanticsHandle.dispose();
+    });
+
+    testWidgets(
+        'animacion de LED, Pulsador y Potenciometro + nuevos componentes sin overflow ni excepciones',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // 1. Probar parpadeo LED + Pulsador presionado y seleccionado sin overflow
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TemaIde.oscuro(),
+          home: Scaffold(
+            body: SimulacionScreen(
+              api: ApiSimulacion(),
+              diagramaInicial: PlantillasCircuito.botonYLed(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('sim_btn_iniciar')));
+      await tester.pump();
+      for (int i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 550));
+        expect(tester.takeException(), isNull, reason: 'Tick LED #$i');
+      }
+
+      // Seleccionar y pulsar el boton fisico en simulacion (valida CERRADO/ON sin overflow)
+      await tester.tap(find.byKey(const Key('parte_widget_btn1')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('parte_widget_btn1')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('sim_btn_detener')));
+      await tester.pumpAndSettle();
+
+      // 2. Probar Potenciometro + Buzzer + nuevos componentes en temas Claro y Alto Contraste
+      for (final tema in <ThemeData>[
+        TemaIde.claro(),
+        TemaIde.altoContraste()
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: tema,
+            home: Scaffold(
+              body: SimulacionScreen(
+                api: ApiSimulacion(),
+                diagramaInicial: PlantillasCircuito.potenciometroYLed(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Seleccionar pot1 y avanzar su cursor tactil + iniciar simulacion
+        await tester.tap(find.byKey(const Key('parte_widget_pot1')));
+        await tester.pump();
+        expect(find.byKey(const Key('sim_slider_pot_pot1')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('sim_btn_iniciar')));
+        await tester.pump(const Duration(milliseconds: 550));
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const Key('sim_btn_detener')));
+        await tester.pumpAndSettle();
+
+        for (final keyPaleta in const <String>[
+          'paleta_agregar_ide-potentiometer',
+          'paleta_agregar_ide-rgb-led',
+          'paleta_agregar_ide-buzzer',
+          'paleta_agregar_ide-hc-sr04',
+          'paleta_agregar_ide-dht22',
+        ]) {
+          final item = find.byKey(Key(keyPaleta));
+          await tester.ensureVisible(item);
+          await tester.tap(item);
+          await tester.pump();
+          expect(tester.takeException(), isNull, reason: 'Agregar $keyPaleta');
+        }
+      }
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     });
   });
 }

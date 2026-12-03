@@ -14,6 +14,12 @@ class CompatibilidadWokwi {
     'wokwi-led': 'ide-led',
     'wokwi-resistor': 'ide-resistor',
     'wokwi-pushbutton': 'ide-pushbutton',
+    'wokwi-potentiometer': 'ide-potentiometer',
+    'wokwi-slide-potentiometer': 'ide-potentiometer',
+    'wokwi-rgb-led': 'ide-rgb-led',
+    'wokwi-buzzer': 'ide-buzzer',
+    'wokwi-hc-sr04': 'ide-hc-sr04',
+    'wokwi-dht22': 'ide-dht22',
   };
 
   static const Map<String, String> _ideAWokwi = <String, String>{
@@ -21,6 +27,11 @@ class CompatibilidadWokwi {
     'ide-led': 'wokwi-led',
     'ide-resistor': 'wokwi-resistor',
     'ide-pushbutton': 'wokwi-pushbutton',
+    'ide-potentiometer': 'wokwi-potentiometer',
+    'ide-rgb-led': 'wokwi-rgb-led',
+    'ide-buzzer': 'wokwi-buzzer',
+    'ide-hc-sr04': 'wokwi-hc-sr04',
+    'ide-dht22': 'wokwi-dht22',
   };
 
   static String normalizarAlImportar(String tipoExterno) {
@@ -274,6 +285,43 @@ class PlantillasCircuito {
             id: 'w6', desde: 'led2:C', hasta: 'esp:GND', color: 'black'),
       ],
       firmware: 'pwm_fade_esp32s3.bin',
+    );
+  }
+
+  /// Plantilla 4: Potenciometro analógico en GPIO4 modulando LED en GPIO2 y Buzzer en GPIO5.
+  static Diagrama potenciometroYLed() {
+    final base = parpadeoLed();
+    return base.copyWith(
+      partes: <Parte>[
+        ...base.partes,
+        const Parte(
+          id: 'pot1',
+          tipo: 'ide-potentiometer',
+          left: 240.0,
+          top: 144.0,
+          attrs: <String, String>{'value': '10000', 'posicion': '75'},
+        ),
+        const Parte(
+          id: 'bz1',
+          tipo: 'ide-buzzer',
+          left: 355.2,
+          top: 144.0,
+          attrs: <String, String>{'tono_hz': '1000'},
+        ),
+      ],
+      cables: <Cable>[
+        ...base.cables,
+        const Cable(
+            id: 'w4', desde: 'pot1:GND', hasta: 'esp:GND', color: 'black'),
+        const Cable(
+            id: 'w5', desde: 'pot1:SIG', hasta: 'esp:GPIO4', color: 'yellow'),
+        const Cable(
+            id: 'w6', desde: 'pot1:VCC', hasta: 'esp:3V3', color: 'red'),
+        const Cable(
+            id: 'w7', desde: 'bz1:1', hasta: 'esp:GPIO5', color: 'purple'),
+        const Cable(id: 'w8', desde: 'bz1:2', hasta: 'esp:GND', color: 'black'),
+      ],
+      firmware: 'adc_pot_esp32s3.bin',
     );
   }
 }

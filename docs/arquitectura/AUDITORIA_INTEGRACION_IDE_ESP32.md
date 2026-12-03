@@ -49,6 +49,8 @@ La sincronizacion entre vistas del IDE se centraliza en `EstadoEspacioTrabajoIde
 - **Memoria, UX decluttered y correccion de desbordes `RenderFlex`**:
   - `dispose()` garantizado para `TextEditingController` modales (`dialogos_flash_sprint4.dart`, `simulacion_screen.dart`, `layout_principal.dart`) y timers periodicos/flash (`_timerFlashShell`, `_consultandoFlashShell`).
   - `tp.dispose()` y `shouldRepaint` real en `CustomPainter`s, `ValueNotifier<double>` + `RepaintBoundary` para el reloj de simulacion, buffers acotados y `EstadoSenales.sincronizarClaves`.
+  - **Limites minimos/maximos en frontend**: `WM_GETMINMAXINFO` (`900x560` escalado por DPI) en `apps/ide/windows/runner/win32_window.cpp`, escudo logico minimo `800x540` + `TextScaler` acotado (`0.85..1.35`) en `apps/ide/lib/main.dart`, fuente acotada (`10..28pt`) en `EditorState`/`VistaEditor` y zoom acotado (`50%..250%`) en `SimulacionScreen`.
+  - **Simulador de circuitos sin desbordes ni asignaciones GPU en animaciones**: `WidgetParteCircuito` migrado a `StatefulWidget` con `Listenable` cacheado (`nivelDe` + `cicloListenableDe` + `analogicoDe`), `foregroundDecoration` para el anillo de seleccion sin alterar dimensiones interiores, eliminacion de `BoxShadow` blur dinamico en LEDs y nuevos componentes interactivos (`ide-potentiometer` con perilla rotativa + `Slider`, `ide-rgb-led`, `ide-buzzer`, `ide-hc-sr04`, `ide-dht22` y plantilla `potenciometroYLed()`).
   - **NavigationRail (`13px bottom`)**: reducido a 6 destinos principales (`Sketch`, `Archivo`, `Compilador`, `Monitor`, `Plotter`, `Simulador`) y envuelto en `LayoutBuilder` + `SingleChildScrollView` con altura minima calculada (`>= 512px`).
   - **Barra de herramientas y buscador del Editor (`0.800px bottom` x3 y `69px right`)**: opcion `mostrarMenuLocal: false` en `ModuloEditor` dentro del shell para ocultar controles duplicados, botones `_botonCompacto` (`28x28`, `shrinkWrap`) en `VistaEditor` y ancho adaptable + `Flexible` en `FindReplaceBar`.
   - **Depuracion de interfaz y vistas compactas (`900x560`)**: consola inferior `SALIDA ESP-IDF` colapsable por defecto (`28px`), chip `Opciones avanzadas` en `VistaCompilador`, menu `PopupMenuButton` `Más acciones` en `VistaArchivo`, despacho real del menu `Editar` + `Ver` + `Archivo` en `LayoutPrincipal`, y `LayoutBuilder` + toolbars horizontales en `SimulacionScreen`.
@@ -72,14 +74,14 @@ La sincronizacion entre vistas del IDE se centraliza en `EstadoEspacioTrabajoIde
   - `PEP420_MATCHES: []`
   - `black --check` e `isort --check-only`: `96` archivos Python conformes (0 cambios pendientes).
   - `python tests/editor_tests.py`: **7/7 pruebas estructurales aprobadas** (`ALL EDITOR TESTS PASSED`).
-  - `pytest` en los **8** paquetes backend: **105/105 pruebas aprobadas** con **73.31%** de cobertura global (`>= 70%`), incluyendo `test_concurrencia_locks_compilacion_puerto_y_liberacion_en_error` y `test_run_process_timeout_corta_ejecucion`.
+  - `pytest` en los **8** paquetes backend: **105/105 pruebas aprobadas** con **73.17%** de cobertura global (`>= 70%`), incluyendo `test_concurrencia_locks_compilacion_puerto_y_liberacion_en_error` y `test_run_process_timeout_corta_ejecucion` (`< 4.0s` con `CREATE_NO_WINDOW` y cierre seguro de `stdout`).
 - **Verificacion Flutter/Dart (tras el ultimo cambio Dart)**:
   - `dart format --output=none --set-exit-if-changed .` + `flutter analyze`: **0 issues** en los **10** paquetes Dart/Flutter.
-  - `flutter test`: **47/47 pruebas aprobadas** (`core/frontend` 1/1, `herramientas` 1/1, `editor` 19/19, `ayuda` 5/5, `simulacion` 9/9, `compilador` 1/1, `apps/ide` 11/11 incluyendo `ux_accesibilidad_overflow_test.dart` en `1280x720`, `1024x600` y `900x560`).
+  - `flutter test`: **48/48 pruebas aprobadas** (`core/frontend` 1/1, `herramientas` 1/1, `editor` 19/19, `ayuda` 5/5, `simulacion` 10/10, `compilador` 1/1, `apps/ide` 11/11 incluyendo `ux_accesibilidad_overflow_test.dart` en `1280x720`, `1024x600`, `900x560` y `480x320`).
 - **Auditoria de PRs y ramas remotas**:
-  - **PR #8 (`origin/feature/editor-cierre-equipo-rojo`, `95f8470`, 5 commits sobre `develop`)**: integrado en el working tree sobre `develop`, corrigiendo `_directorio_raiz_permitido()` en `modules/editor/backend/editor_backend/controllers/search_controller.py` para permitir `DIRECTORIO_DATOS.resolve()` (conservando el `403` fuera del sandbox y los fixtures `tmp_path` de pruebas).
+  - **PR #8 (`origin/feature/editor-cierre-equipo-rojo`, `95f8470`, 5 commits sobre `develop`)**: integrado en `develop` (commit `2eb737e`), adaptando `_directorio_raiz_permitido()` en `search_controller.py`.
   - **`origin/feature/modulo-editor-equipo-rojo` (`a2ab3e5`)**: superado por PR #8.
-  - **PR #5 (`feature/modulo-azul-menu-log`) y PR #7 (`archivo-sprint02`)**: `ahead_of_develop = 0`, listos para cierre manual en GitHub o `gh pr close 5 7`.
+  - **PR #5 (`feature/modulo-azul-menu-log`) y PR #7 (`archivo-sprint02`)**: ambos ya integrados en `origin/develop` (`git merge-base --is-ancestor` exit `0`); el entorno local no cuenta con `gh` CLI ni autorizacion implicita de borrado de ramas remotas, por lo que su cierre puede hacerse desde GitHub Web o eliminando ambas ramas remotas con aprobacion explicita.
 
 ```powershell
 # Verificacion rapida reproducible de auditoria
@@ -96,4 +98,7 @@ La sincronizacion entre vistas del IDE se centraliza en `EstadoEspacioTrabajoIde
 3. `a9853d6` — `feat(ide): wire Archivo, Editor and Sketch modules into LayoutPrincipal workspace`
 4. `e4131e7` — `feat(compilador): translate Esp32-EditorCompilador into native FastAPI and Flutter module`
 5. `c7e124d` — `ci: cover compilador module, schema paths and full test matrix in Python and Dart workflows`
-6. *(Slice 6)* Commit de este documento de auditoria y cierre de registro ODD.
+6. `2eb737e` — `feat(editor): integrate PR #8 config, multi-file search and comment-aware formatter`
+7. `089a1c6` — `fix(compilador,ci): terminate Windows subprocess tree on timeout and add editor CI check`
+8. `d42222b` — `fix(ui): resolve RenderFlex overflows, declutter IDE chrome and wire shell menus`
+9. *(Siguiente slice pendiente de aprobacion)* Endurecimiento residual de subprocesos en Windows, limites minimos/maximos en frontend y animaciones/componentes del simulador.
