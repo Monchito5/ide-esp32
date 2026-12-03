@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import 'syntax_highlighter.dart';
 
-/// Coincidencia individual de búsqueda en el documento activo.
+/// Coincidencia individual de busqueda en el documento activo.
 class CoincidenciaBusqueda {
   const CoincidenciaBusqueda({
     required this.inicio,
@@ -15,16 +15,23 @@ class CoincidenciaBusqueda {
   final String texto;
 }
 
-/// Gestor de búsqueda y reemplazo en el archivo activo.
+/// Gestor de busqueda y reemplazo en el archivo activo.
 ///
 /// Responsabilidad asignada a Dev B (Cesar) y Dev C (Nathaniel).
 class SearchManager extends ChangeNotifier {
-  SearchManager({required this.controller});
+  SearchManager({
+    required this.controller,
+    this.onAntesDeModificar,
+    this.onDespuesDeModificar,
+  });
 
   final CppSyntaxHighlighterController controller;
+  final VoidCallback? onAntesDeModificar;
+  final VoidCallback? onDespuesDeModificar;
 
   String _terminoBusqueda = '';
   String _terminoReemplazo = '';
+  String _textoIndexado = '';
   bool _sensibleMayusculas = false;
   bool _palabraCompleta = false;
   bool _barraVisible = false;
@@ -32,7 +39,6 @@ class SearchManager extends ChangeNotifier {
   final List<CoincidenciaBusqueda> _coincidencias = [];
   int _indiceActual = -1;
 
-  // Getters
   String get terminoBusqueda => _terminoBusqueda;
   String get terminoReemplazo => _terminoReemplazo;
   bool get sensibleMayusculas => _sensibleMayusculas;
@@ -47,6 +53,8 @@ class SearchManager extends ChangeNotifier {
     _barraVisible = visible;
     if (!visible) {
       _limpiarBusqueda();
+    } else if (_terminoBusqueda.isNotEmpty) {
+      _recalcularCoincidencias(seleccionar: true);
     }
     notifyListeners();
   }
@@ -66,56 +74,52 @@ class SearchManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// REQ-016: Use Selection for Find
-  void useSelectionForFind() {
-    final seleccion = controller.selection;
-    if (!seleccion.isCollapsed) {
-      final texto = seleccion.textInside(controller.text);
-      if (texto.isNotEmpty) {
-        _terminoBusqueda = texto;
-        _barraVisible = true;
-        buscar(texto);
-      }
-    } else {
-      _barraVisible = true;
-      notifyListeners();
-    }
-  }
-
-  /// REQ-004 / REQ-022: Find
-  void buscar(String termino) {
-    _terminoBusqueda = termino;
-    _coincidencias.clear();
-    _indiceActual = -1;
-
-    if (termino.isEmpty) {
-      notifyListeners();
-      return;
-    }
-
-    final String textoDoc = controller.text;
+  RegExp _construirRegex(String termino) {
     String patron = RegExp.escape(termino);
-    if (_palabraCompleta) {
-      patron = r'\b' + patron + r'\b';
+    if (_palabraCompleta && termino.isNotEmpty) {
+      final bool iniPalabra = RegExp(r'\w').hasMatch(termino[0]);
+      final bool finPalabra =
+          RegExp(r'\w').hasMatch(termino[termino.length - 1]);
+      final String prefijo = iniPalabra ? r'(?<!\w)' : '';
+      final String sufijo = finPalabra ? r'(?!\w)' : '';
+      patron = '$prefijo$patron$sufijo';
     }
-
-    final RegExp regex = RegExp(
+    return RegExp(
       patron,
       caseSensitive: _sensibleMayusculas,
       multiLine: true,
     );
+  }
 
-    for (final Match match in regex.allMatches(textoDoc)) {
-      _coincidencias.add(CoincidenciaBusqueda(
-        inicio: match.start,
-        fin: match.end,
-        texto: match.group(0)!,
-      ));
+  void _asegurarIndiceActualizado() {
+    if (_textoIndexado != controller.text && _terminoBusqueda.isNotEmpty) {
+      _recalcularCoincidencias(seleccionar: false);
+    }
+  }
+
+  void _recalcularCoincidencias({required bool seleccionar}) {
+    _coincidencias.clear();
+    _indiceActual = -1;
+    _textoIndexado = controller.text;
+
+    if (_terminoBusqueda.isEmpty) {
+      return;
+    }
+
+    final RegExp regex = _construirRegex(_terminoBusqueda);
+    for (final Match match in regex.allMatches(_textoIndexado)) {
+      _coincidencias.add(
+        CoincidenciaBusqueda(
+          inicio: match.start,
+          fin: match.end,
+          texto: match.group(0)!,
+        ),
+      );
     }
 
     if (_coincidencias.isNotEmpty) {
-      // Ubicar la coincidencia más cercana a la posición actual del cursor
-      final cursor = controller.selection.baseOffset;
+      final int cursor =
+          controller.selection.isValid ? controller.selection.baseOffset : 0;
       int proximo = 0;
       for (int i = 0; i < _coincidencias.length; i++) {
         if (_coincidencias[i].inicio >= cursor) {
@@ -123,9 +127,33 @@ class SearchManager extends ChangeNotifier {
           break;
         }
       }
-      _seleccionarCoincidencia(proximo);
+      _indiceActual = proximo;
+      if (seleccionar) {
+        _seleccionarCoincidencia(proximo);
+      }
     }
+  }
 
+  /// REQ-016: Use Selection for Find
+  void useSelectionForFind() {
+    final seleccion = controller.selection;
+    if (seleccion.isValid && !seleccion.isCollapsed) {
+      final texto = seleccion.textInside(controller.text);
+      if (texto.isNotEmpty) {
+        _terminoBusqueda = texto;
+        _barraVisible = true;
+        buscar(texto);
+        return;
+      }
+    }
+    _barraVisible = true;
+    notifyListeners();
+  }
+
+  /// REQ-004 / REQ-022: Find
+  void buscar(String termino) {
+    _terminoBusqueda = termino;
+    _recalcularCoincidencias(seleccionar: true);
     notifyListeners();
   }
 
@@ -133,6 +161,7 @@ class SearchManager extends ChangeNotifier {
     if (indice < 0 || indice >= _coincidencias.length) return;
     _indiceActual = indice;
     final c = _coincidencias[indice];
+    if (c.inicio < 0 || c.fin > controller.text.length) return;
 
     controller.selection = TextSelection(
       baseOffset: c.inicio,
@@ -140,56 +169,86 @@ class SearchManager extends ChangeNotifier {
     );
   }
 
-  /// REQ-014: Find Next (con comportamiento circular de final a inicio)
+  /// REQ-014: Find Next (circular)
   void findNext() {
-    if (_coincidencias.isEmpty) return;
+    _asegurarIndiceActualizado();
+    if (_coincidencias.isEmpty) {
+      notifyListeners();
+      return;
+    }
     final int siguiente = (_indiceActual + 1) % _coincidencias.length;
     _seleccionarCoincidencia(siguiente);
     notifyListeners();
   }
 
-  /// REQ-015: Find Previous (con comportamiento circular de inicio a final)
+  /// REQ-015: Find Previous (circular)
   void findPrevious() {
-    if (_coincidencias.isEmpty) return;
+    _asegurarIndiceActualizado();
+    if (_coincidencias.isEmpty) {
+      notifyListeners();
+      return;
+    }
     final int anterior =
         (_indiceActual - 1 + _coincidencias.length) % _coincidencias.length;
     _seleccionarCoincidencia(anterior);
     notifyListeners();
   }
 
-  /// Reemplaza la coincidencia activa actual
+  /// Reemplaza la coincidencia activa actual integrando Undo/Redo.
   void replace(String reemplazo) {
-    if (_indiceActual < 0 || _indiceActual >= _coincidencias.length) return;
+    _asegurarIndiceActualizado();
+    if (_indiceActual < 0 || _indiceActual >= _coincidencias.length) {
+      notifyListeners();
+      return;
+    }
 
     final c = _coincidencias[_indiceActual];
-    final String antes = controller.text.substring(0, c.inicio);
-    final String despues = controller.text.substring(c.fin);
+    final String actual = controller.text;
+    if (c.inicio < 0 || c.fin > actual.length) {
+      buscar(_terminoBusqueda);
+      return;
+    }
 
-    controller.text = '$antes$reemplazo$despues';
+    onAntesDeModificar?.call();
+    final String antes = actual.substring(0, c.inicio);
+    final String despues = actual.substring(c.fin);
+    final String nuevoTexto = '$antes$reemplazo$despues';
+    final int nuevoOffset = c.inicio + reemplazo.length;
+
+    controller.value = TextEditingValue(
+      text: nuevoTexto,
+      selection: TextSelection.collapsed(offset: nuevoOffset),
+    );
+    onDespuesDeModificar?.call();
     buscar(_terminoBusqueda);
   }
 
-  /// Reemplaza todas las coincidencias en el documento activo
+  /// Reemplaza todas las coincidencias en el documento integrando Undo/Redo.
   void replaceAll(String reemplazo) {
-    if (_coincidencias.isEmpty) return;
-
-    String patron = RegExp.escape(_terminoBusqueda);
-    if (_palabraCompleta) {
-      patron = r'\b' + patron + r'\b';
+    _asegurarIndiceActualizado();
+    if (_coincidencias.isEmpty || _terminoBusqueda.isEmpty) {
+      notifyListeners();
+      return;
     }
 
-    final RegExp regex = RegExp(
-      patron,
-      caseSensitive: _sensibleMayusculas,
-      multiLine: true,
+    onAntesDeModificar?.call();
+    final RegExp regex = _construirRegex(_terminoBusqueda);
+    final String nuevoTexto = controller.text.replaceAllMapped(
+      regex,
+      (_) => reemplazo,
     );
 
-    controller.text = controller.text.replaceAll(regex, reemplazo);
+    controller.value = TextEditingValue(
+      text: nuevoTexto,
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    onDespuesDeModificar?.call();
     buscar(_terminoBusqueda);
   }
 
   void _limpiarBusqueda() {
     _coincidencias.clear();
     _indiceActual = -1;
+    _textoIndexado = '';
   }
 }

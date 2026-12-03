@@ -8,13 +8,17 @@ import 'ui/vistas/vista_editor.dart';
 
 /// Implementacion del contrato ModuloIde para el modulo Editor (Equipo Rojo).
 class ModuloEditor implements ModuloIde {
-  ModuloEditor({EditorState? estado, ApiEditor? api})
-      : _estado =
+  ModuloEditor({
+    EditorState? estado,
+    ApiEditor? api,
+    this.mostrarMenuLocal = true,
+  })  : _estado =
             estado ?? EditorState(espacioTrabajo: estadoEspacioTrabajoGlobal),
         _api = api ?? ApiEditor();
 
   final EditorState _estado;
   final ApiEditor _api;
+  final bool mostrarMenuLocal;
 
   @override
   String get id => 'editor';
@@ -26,6 +30,9 @@ class ModuloEditor implements ModuloIde {
   IconData get icono => Icons.code;
 
   @override
-  Widget construirVista(BuildContext context) =>
-      VistaEditor(editorState: _estado, api: _api);
+  Widget construirVista(BuildContext context) => VistaEditor(
+        editorState: _estado,
+        api: _api,
+        mostrarMenuLocal: mostrarMenuLocal,
+      );
 }
