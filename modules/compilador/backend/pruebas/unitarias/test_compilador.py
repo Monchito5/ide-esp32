@@ -3,6 +3,7 @@
 
 import json
 import os
+import sys
 import time
 from types import SimpleNamespace
 
@@ -26,6 +27,7 @@ from compilador_backend.utils.idf_workspace import (
     current_target,
     release_port,
     release_project,
+    run_process,
     write_project,
 )
 from fastapi import FastAPI
@@ -452,3 +454,13 @@ def test_concurrencia_locks_compilacion_puerto_y_liberacion_en_error(
     assert estado_burst is not None and estado_burst["done"] is True
     assert estado_burst["success"] is True
     assert len(estado_burst["events"]) <= 200
+
+
+def test_run_process_timeout_corta_ejecucion():
+    res = run_process(
+        [sys.executable, "-c", "import time; time.sleep(5)"],
+        timeout_s=0.25,
+        nombre="sleep_test",
+    )
+    assert res["timed_out"] is True
+    assert res["code"] != 0

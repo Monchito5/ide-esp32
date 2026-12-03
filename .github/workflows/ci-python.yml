@@ -88,6 +88,9 @@ jobs:
         working-directory: modules/compilador/backend
         run: pytest pruebas/ -v
 
+      - name: Suite standalone modulo editor
+        run: python tests/editor_tests.py
+
       - name: Cobertura global backend (>= 70%)
         run: |
           pytest core/backend/pruebas modules/herramientas/backend/pruebas modules/archivo/backend/pruebas modules/editor/backend/pruebas modules/sketch/backend/pruebas modules/menu-log/backend/pruebas modules/simulacion/backend/pruebas modules/compilador/backend/pruebas --cov=ide_core --cov=herramientas_backend --cov=archivo_backend --cov=editor_backend --cov=sketch_backend --cov=menu_log_backend --cov=simulacion_backend --cov=compilador_backend --cov-fail-under=70

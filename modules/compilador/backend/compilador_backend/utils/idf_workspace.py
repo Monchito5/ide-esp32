@@ -140,7 +140,15 @@ def run_process(
             nonlocal timed_out
             timed_out = True
             try:
-                proc.kill()
+                if os.name == "nt" and proc.poll() is None:
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                        capture_output=True,
+                        timeout=3,
+                        check=False,
+                    )
+                if proc.poll() is None:
+                    proc.kill()
             except Exception:
                 pass
 
