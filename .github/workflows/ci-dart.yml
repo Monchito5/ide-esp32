@@ -1,5 +1,5 @@
 # Archivo: .github/workflows/ci-dart.yml
-# CI para paquetes Flutter/Dart (core, modulo, shell).
+# CI para paquetes Flutter/Dart (core, todos los modulos y shell principal).
 
 name: CI - Flutter (Monorepo)
 
@@ -31,6 +31,116 @@ jobs:
     defaults:
       run:
         working-directory: modules/herramientas/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+
+  archivo-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/archivo/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+
+  editor-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/editor/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+
+  sketch-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/sketch/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+
+  menu-log-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/menu-log/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+
+  ayuda-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/ayuda/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+
+  simulacion-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/simulacion/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+
+  compilador-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/compilador/frontend
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2

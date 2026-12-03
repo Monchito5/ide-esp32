@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Diagrama de Circuito del Modulo Simulacion (compatible con Wokwi diagram.json)",
+  "type": "object",
+  "required": ["version", "author", "editor", "parts", "connections"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "author": {
+      "type": "string"
+    },
+    "editor": {
+      "type": "string"
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "left", "top"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "type": { "type": "string", "minLength": 1 },
+          "left": { "type": "number" },
+          "top": { "type": "number" },
+          "rotate": { "type": "number", "default": 0 },
+          "hide": { "type": "boolean", "default": false },
+          "attrs": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "connections": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 4,
+        "prefixItems": [
+          { "type": "string", "pattern": "^[^:]+:[^:]+$" },
+          { "type": "string", "pattern": "^[^:]+:[^:]+$" },
+          { "type": "string" },
+          {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        ]
+      }
+    },
+    "ide": {
+      "type": "object",
+      "properties": {
+        "firmware": { "type": "string" },
+        "velocidad": { "type": "number", "minimum": 0.1, "maximum": 10.0 }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

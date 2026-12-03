@@ -15,4 +15,6 @@ class RegistroModulos {
     }
     return null;
   }
+
+  ModuloIde? obtenerPorId(String id) => porId(id);
 }

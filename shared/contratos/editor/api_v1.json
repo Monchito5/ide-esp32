@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Contrato API - Modulo Editor (Equipo Rojo)",
+  "version": "1.0.0",
+  "prefijo": "/api/v1/editor",
+  "endpoints": {
+    "POST /formato": {
+      "solicitud": { "codigo": "", "tab_size": 2 },
+      "respuesta": { "exitoso": true, "codigo_formateado": "", "error": "" }
+    },
+    "POST /buscar-archivos": {
+      "solicitud": {
+        "termino": "",
+        "directorio": null,
+        "sensible_mayusculas": false,
+        "palabra_completa": false
+      },
+      "respuesta": {
+        "exitoso": true,
+        "total_coincidencias": 0,
+        "archivos_con_coincidencias": 0,
+        "truncado": false,
+        "archivos": [],
+        "archivos_omitidos": []
+      }
+    },
+    "POST /reemplazar-archivos": {
+      "solicitud": {
+        "termino": "",
+        "reemplazo": "",
+        "directorio": null,
+        "sensible_mayusculas": false,
+        "palabra_completa": false
+      },
+      "respuesta": {
+        "exitoso": true,
+        "archivos_modificados": 0,
+        "total_reemplazos": 0,
+        "detalles": []
+      }
+    },
+    "GET /historial-busqueda": {
+      "parametros": { "limite": 20 },
+      "respuesta": { "total": 0, "historial": [] }
+    },
+    "GET /configuracion": {
+      "respuesta": {
+        "tamanio_fuente": 14,
+        "tamanio_tabulacion": 2,
+        "usar_espacios": true,
+        "resaltado_sintaxis": true,
+        "auto_formato_guardar": false,
+        "tema_editor": "monokai"
+      }
+    },
+    "PUT /configuracion": {
+      "solicitud": {
+        "tamanio_fuente": 14,
+        "tamanio_tabulacion": 2,
+        "usar_espacios": true,
+        "resaltado_sintaxis": true,
+        "auto_formato_guardar": false,
+        "tema_editor": "monokai"
+      },
+      "respuesta": {
+        "exitoso": true,
+        "persistido": true,
+        "configuracion": {
+          "tamanio_fuente": 14,
+          "tamanio_tabulacion": 2,
+          "usar_espacios": true,
+          "resaltado_sintaxis": true,
+          "auto_formato_guardar": false,
+          "tema_editor": "monokai"
+        }
+      }
+    }
+  }
+}

@@ -29,4 +29,10 @@ PREFIJO_API = "/api/v1"
 # Agregar aqui cada nuevo modulo backend que deba cargarse.
 MODULOS_REGISTRADOS = [
     "herramientas_backend.modulo",
+    "archivo_backend.modulo",
+    "simulacion_backend.modulo",
+    "sketch_backend.modulo",
+    "editor_backend.modulo",
+    "menu_log_backend.modulo",
+    "compilador_backend.modulo",
 ]

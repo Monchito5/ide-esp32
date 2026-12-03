@@ -4,6 +4,7 @@ __pycache__/
 *.py.class
 .venv/
 venv/
+venv_backup/
 .pytest_cache/
 .coverage
 htmlcov/
@@ -23,6 +24,7 @@ coverage/
 
 #  Datos locales 
 datos/
+esp32_sketch/
 *.db
 *.db-wal
 *.db-shm
@@ -43,3 +45,22 @@ logs/
 #  OS 
 .DS_Store
 Thumbs.db
+
+#  Scratch de tareas internas y configuracion local en runtime 
+odd/
+**/config_archivo.json
+**/Sketchbook/
+sketchbook/
+*.bak
+*.tmp
+
+#  Artefactos ESP-IDF / CMake / Binarios locales 
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+*.elf
+*.map

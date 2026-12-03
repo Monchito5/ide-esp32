@@ -22,9 +22,10 @@ def init_pool() -> None:
     global _POOL_ACTIVO
     try:
         asegurar_directorios()
-        conn = sqlite3.connect(RUTA_BD)
+        conn = sqlite3.connect(RUTA_BD, timeout=5.0)
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
         conn.close()
         _POOL_ACTIVO = True
         log_sistema.info("Pool SQLite listo: %s", RUTA_BD)
@@ -38,9 +39,10 @@ def get_conn() -> sqlite3.Connection:
     if not _POOL_ACTIVO and not Path(RUTA_BD).exists():
         raise ErrorConexion("El pool no ha sido inicializado.")
     try:
-        conn = sqlite3.connect(RUTA_BD)
+        conn = sqlite3.connect(RUTA_BD, timeout=5.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
         return conn
     except sqlite3.Error as exc:
         raise ErrorConexion(f"No se pudo abrir la conexion: {exc}") from exc
