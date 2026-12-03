@@ -16,10 +16,12 @@ class VistaEditor extends StatefulWidget {
     super.key,
     required this.editorState,
     required this.api,
+    this.cargarConfiguracionInicial = true,
   });
 
   final EditorState editorState;
   final ApiEditor api;
+  final bool cargarConfiguracionInicial;
 
   @override
   State<VistaEditor> createState() => _VistaEditorState();
@@ -52,6 +54,9 @@ class _VistaEditorState extends State<VistaEditor> {
         abrirIrALinea: _abrirDialogoIrALinea,
       );
     }
+    if (widget.cargarConfiguracionInicial) {
+      widget.editorState.cargarConfiguracion(widget.api);
+    }
   }
 
   void _sincronizarScrollLineas() {
@@ -69,7 +74,7 @@ class _VistaEditorState extends State<VistaEditor> {
     super.dispose();
   }
 
-  void _abrirDialogoIrALinea() async {
+  Future<void> _abrirDialogoIrALinea() async {
     final linea = await DialogoIrALinea.mostrar(
       context,
       totalLineas: widget.editorState.totalLineas,
@@ -85,6 +90,7 @@ class _VistaEditorState extends State<VistaEditor> {
       context,
       api: widget.api,
       terminoInicial: widget.editorState.searchManager.terminoBusqueda,
+      directorio: widget.editorState.espacioTrabajo?.rutaProyecto,
     );
   }
 
@@ -100,15 +106,19 @@ class _VistaEditorState extends State<VistaEditor> {
         final int totalLineas = state.totalLineas;
         final diagnosticos = state.diagnosticosPorLinea;
         final ws = state.espacioTrabajo;
+        final int zoomPct = (state.tamanioFuente / 14.0 * 100).toInt();
+        final String targetLabel =
+            ws?.targetIdfSeleccionado.toUpperCase() ?? 'ESP32-S3';
 
         return EditorShortcutWrapper(
           editorState: state,
           onGoToLineRequested: _abrirDialogoIrALinea,
+          onReplaceInFilesRequested: _abrirDialogoReemplazarArchivos,
+          api: widget.api,
           child: Container(
             color: tokens.lienzo,
             child: Column(
               children: [
-                // Barra de herramientas superior con scroll horizontal para evitar overflows
                 Container(
                   color: tokens.superficie,
                   height: 36,
@@ -122,6 +132,7 @@ class _VistaEditorState extends State<VistaEditor> {
                           onGoToLineRequested: _abrirDialogoIrALinea,
                           onReplaceInFilesRequested:
                               _abrirDialogoReemplazarArchivos,
+                          api: widget.api,
                         ),
                         VerticalDivider(
                           width: 12,
@@ -130,38 +141,51 @@ class _VistaEditorState extends State<VistaEditor> {
                           color: tokens.bordeControl,
                         ),
                         IconButton(
-                          icon: Icon(Icons.undo,
-                              size: 16,
-                              color: em.canUndo()
-                                  ? tokens.textoPrimario
-                                  : tokens.textoSecundario.withOpacity(0.4)),
+                          icon: Icon(
+                            Icons.undo,
+                            size: 16,
+                            color: em.canUndo()
+                                ? tokens.textoPrimario
+                                : tokens.textoSecundario.withOpacity(0.4),
+                          ),
                           tooltip: 'Deshacer (Ctrl+Z)',
                           onPressed: em.canUndo() ? em.undo : null,
                         ),
                         IconButton(
-                          icon: Icon(Icons.redo,
-                              size: 16,
-                              color: em.canRedo()
-                                  ? tokens.textoPrimario
-                                  : tokens.textoSecundario.withOpacity(0.4)),
+                          icon: Icon(
+                            Icons.redo,
+                            size: 16,
+                            color: em.canRedo()
+                                ? tokens.textoPrimario
+                                : tokens.textoSecundario.withOpacity(0.4),
+                          ),
                           tooltip: 'Rehacer (Ctrl+Y)',
                           onPressed: em.canRedo() ? em.redo : null,
                         ),
                         IconButton(
-                          icon: Icon(Icons.content_cut,
-                              size: 16, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.content_cut,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Cortar (Ctrl+X)',
                           onPressed: em.cut,
                         ),
                         IconButton(
-                          icon: Icon(Icons.content_copy,
-                              size: 16, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.content_copy,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Copiar (Ctrl+C)',
                           onPressed: em.copy,
                         ),
                         IconButton(
-                          icon: Icon(Icons.content_paste,
-                              size: 16, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.content_paste,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Pegar (Ctrl+V)',
                           onPressed: em.paste,
                         ),
@@ -172,26 +196,38 @@ class _VistaEditorState extends State<VistaEditor> {
                           color: tokens.bordeControl,
                         ),
                         IconButton(
-                          icon: Icon(Icons.comment,
-                              size: 16, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.comment,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Comentar / Descomentar (Ctrl+/)',
                           onPressed: em.toggleComment,
                         ),
                         IconButton(
-                          icon: Icon(Icons.format_indent_increase,
-                              size: 16, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.format_indent_increase,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Aumentar sangría (Ctrl+])',
                           onPressed: em.increaseIndent,
                         ),
                         IconButton(
-                          icon: Icon(Icons.format_indent_decrease,
-                              size: 16, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.format_indent_decrease,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Disminuir sangría (Ctrl+[)',
                           onPressed: em.decreaseIndent,
                         ),
                         IconButton(
-                          icon: Icon(Icons.format_align_left,
-                              size: 16, color: tokens.exito),
+                          icon: Icon(
+                            Icons.format_align_left,
+                            size: 16,
+                            color: tokens.exito,
+                          ),
                           tooltip: 'Formato automático (Shift+Alt+F)',
                           onPressed: em.autoFormatLocal,
                         ),
@@ -202,14 +238,20 @@ class _VistaEditorState extends State<VistaEditor> {
                           color: tokens.bordeControl,
                         ),
                         IconButton(
-                          icon: Icon(Icons.search,
-                              size: 16, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.search,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Buscar / Reemplazar (Ctrl+F)',
                           onPressed: () => sm.setBarraVisible(!sm.barraVisible),
                         ),
                         IconButton(
-                          icon: Icon(Icons.arrow_forward,
-                              size: 16, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.arrow_forward,
+                            size: 16,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Ir a línea... (Ctrl+G)',
                           onPressed: _abrirDialogoIrALinea,
                         ),
@@ -217,15 +259,19 @@ class _VistaEditorState extends State<VistaEditor> {
                         if (ws != null)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
                             decoration: BoxDecoration(
                               color: tokens.superficieElevada,
                               borderRadius: BorderRadius.circular(4),
                               border: Border.all(
-                                  color: tokens.bordeControl.withOpacity(0.5)),
+                                color: tokens.bordeControl.withOpacity(0.5),
+                              ),
                             ),
                             child: Text(
-                              '${ws.nombreArchivoActual}${ws.tieneCambiosSinGuardar ? " •" : ""}',
+                              '${ws.nombreArchivoActual}'
+                              '${ws.tieneCambiosSinGuardar ? " •" : ""}',
                               style: TemaIde.estiloTabular(
                                 fontSize: 11,
                                 color: tokens.textoPrimario,
@@ -234,10 +280,14 @@ class _VistaEditorState extends State<VistaEditor> {
                           ),
                         const SizedBox(width: 12),
                         IconButton(
-                          icon: Icon(Icons.remove,
-                              size: 14, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.remove,
+                            size: 14,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Reducir tamaño de fuente (Ctrl+-)',
-                          onPressed: state.decreaseFontSize,
+                          onPressed: () =>
+                              state.decreaseFontSize(api: widget.api),
                         ),
                         Text(
                           '${state.tamanioFuente.toInt()} pt',
@@ -247,19 +297,20 @@ class _VistaEditorState extends State<VistaEditor> {
                           ),
                         ),
                         IconButton(
-                          icon: Icon(Icons.add,
-                              size: 14, color: tokens.textoPrimario),
+                          icon: Icon(
+                            Icons.add,
+                            size: 14,
+                            color: tokens.textoPrimario,
+                          ),
                           tooltip: 'Aumentar tamaño de fuente (Ctrl++)',
-                          onPressed: state.increaseFontSize,
+                          onPressed: () =>
+                              state.increaseFontSize(api: widget.api),
                         ),
                       ],
                     ),
                   ),
                 ),
-
                 Divider(height: 1, thickness: 1, color: tokens.bordeControl),
-
-                // Área de edición con barra de números de línea sincronizada + diagnósticos
                 Expanded(
                   child: Stack(
                     children: [
@@ -292,7 +343,9 @@ class _VistaEditorState extends State<VistaEditor> {
                                         : null,
                                     alignment: Alignment.centerRight,
                                     padding: const EdgeInsets.only(
-                                        left: 4, right: 8),
+                                      left: 4,
+                                      right: 8,
+                                    ),
                                     child: Row(
                                       mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
@@ -329,31 +382,54 @@ class _VistaEditorState extends State<VistaEditor> {
                             ),
                           ),
                           VerticalDivider(
-                              width: 1,
-                              thickness: 1,
-                              color: tokens.bordeControl),
+                            width: 1,
+                            thickness: 1,
+                            color: tokens.bordeControl,
+                          ),
                           Expanded(
-                            child: SingleChildScrollView(
-                              controller: _scrollControllerTexto,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
-                              child: TextField(
-                                controller: state.controller,
-                                maxLines: null,
-                                keyboardType: TextInputType.multiline,
-                                style: TemaIde.estiloTabular(
-                                  fontSize: state.tamanioFuente,
-                                  color: tokens.sintaxisTexto,
-                                ).copyWith(height: 1.5),
-                                decoration: const InputDecoration(
-                                  isDense: true,
-                                  filled: false,
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  contentPadding: EdgeInsets.zero,
-                                ),
-                              ),
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                return SingleChildScrollView(
+                                  controller: _scrollControllerTexto,
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minWidth: constraints.maxWidth > 20
+                                            ? constraints.maxWidth - 20
+                                            : 200,
+                                      ),
+                                      child: IntrinsicWidth(
+                                        child: TextField(
+                                          key: const Key('editor_campo_codigo'),
+                                          controller: state.controller,
+                                          onChanged:
+                                              state.notificarEscrituraUsuario,
+                                          maxLines: null,
+                                          keyboardType: TextInputType.multiline,
+                                          cursorColor: tokens.primario,
+                                          style: TemaIde.estiloTabular(
+                                            fontSize: state.tamanioFuente,
+                                            color: tokens.sintaxisTexto,
+                                          ).copyWith(height: 1.5),
+                                          decoration: const InputDecoration(
+                                            isDense: true,
+                                            filled: false,
+                                            border: InputBorder.none,
+                                            enabledBorder: InputBorder.none,
+                                            focusedBorder: InputBorder.none,
+                                            contentPadding: EdgeInsets.zero,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                         ],
@@ -367,10 +443,7 @@ class _VistaEditorState extends State<VistaEditor> {
                     ],
                   ),
                 ),
-
                 Divider(height: 1, thickness: 1, color: tokens.bordeControl),
-
-                // Barra inferior de estado del editor
                 Container(
                   color: tokens.superficieElevada,
                   height: 24,
@@ -415,7 +488,7 @@ class _VistaEditorState extends State<VistaEditor> {
                         ],
                         const SizedBox(width: 24),
                         Text(
-                          'Zoom: ${(state.tamanioFuente / 14.0 * 100).toInt()}%',
+                          'Zoom: $zoomPct%',
                           style: TemaIde.estiloTabular(
                             fontSize: 11,
                             color: tokens.textoSecundario,
@@ -425,11 +498,13 @@ class _VistaEditorState extends State<VistaEditor> {
                         Text(
                           'UTF-8',
                           style: TextStyle(
-                              fontSize: 11, color: tokens.textoSecundario),
+                            fontSize: 11,
+                            color: tokens.textoSecundario,
+                          ),
                         ),
                         const SizedBox(width: 12),
                         Text(
-                          'C/C++ (${ws?.targetIdfSeleccionado.toUpperCase() ?? "ESP32-S3"})',
+                          'C/C++ ($targetLabel)',
                           style: TextStyle(
                             fontSize: 11,
                             color: tokens.primario,

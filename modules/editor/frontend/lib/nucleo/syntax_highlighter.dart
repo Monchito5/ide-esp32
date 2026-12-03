@@ -6,6 +6,11 @@ import 'package:ide_core/ide_core.dart';
 class CppSyntaxHighlighterController extends TextEditingController {
   CppSyntaxHighlighterController({super.text});
 
+  String? _ultimoCodigoCache;
+  int? _ultimaFirmaTemaCache;
+  double? _ultimoFontSizeCache;
+  TextSpan? _spanCacheado;
+
   static final RegExp _tokenRegex = RegExp(
     r'(/\*[\s\S]*?\*/|//[^\n]*)'
     r'|(#[a-zA-Z_]+[^\n]*)'
@@ -17,7 +22,9 @@ class CppSyntaxHighlighterController extends TextEditingController {
     multiLine: true,
   );
 
-  static final RegExp _numeroRegex = RegExp(r'^(0x[0-9a-fA-F]+|\d+(\.\d+)?)$');
+  static final RegExp _numeroRegex = RegExp(
+    r'^(0x[0-9a-fA-F]+|\d+(\.\d+)?)$',
+  );
 
   static final Set<String> _palabrasReservadas = {
     'auto',
@@ -95,19 +102,31 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'String',
     'esp_err_t',
     'gpio_num_t',
+    'gpio_config_t',
+    'uart_port_t',
+    'i2c_port_t',
+    'spi_host_device_t',
+    'nvs_handle_t',
+    'esp_chip_info_t',
     'TaskHandle_t',
     'QueueHandle_t',
+    'SemaphoreHandle_t',
+    'TimerHandle_t',
+    'EventGroupHandle_t',
     'TickType_t',
     'BaseType_t',
+    'UBaseType_t',
   };
 
   static final Set<String> _builtinsArduinoEsp32 = {
     'app_main',
     'printf',
+    'snprintf',
     'ESP_LOGI',
     'ESP_LOGW',
     'ESP_LOGE',
     'ESP_LOGD',
+    'ESP_LOGV',
     'ESP_OK',
     'ESP_FAIL',
     'ESP_ERROR_CHECK',
@@ -120,7 +139,11 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'GPIO_NUM_2',
     'GPIO_NUM_4',
     'pdMS_TO_TICKS',
+    'pdTRUE',
+    'pdFALSE',
     'portMAX_DELAY',
+    'nvs_flash_init',
+    'esp_chip_info',
     'setup',
     'loop',
     'pinMode',
@@ -166,6 +189,7 @@ class CppSyntaxHighlighterController extends TextEditingController {
     'esp_restart',
     'esp_deep_sleep_start',
     'vTaskDelay',
+    'vTaskDelete',
     'xTaskCreate',
   };
 
@@ -186,12 +210,25 @@ class CppSyntaxHighlighterController extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    final tokens = TokensIde.of(context);
-    final List<TextSpan> spans = [];
     final String codigo = text;
-
     if (codigo.isEmpty) {
       return TextSpan(style: style, text: '');
+    }
+
+    final tokens = TokensIde.of(context);
+    final int firmaTema = Object.hash(
+      tokens.sintaxisTexto,
+      tokens.sintaxisPalabraClave,
+      tokens.sintaxisComentario,
+      tokens.grosorAnilloFoco,
+    );
+    final double? fontSize = style?.fontSize;
+
+    if (_spanCacheado != null &&
+        _ultimoCodigoCache == codigo &&
+        _ultimaFirmaTemaCache == firmaTema &&
+        _ultimoFontSizeCache == fontSize) {
+      return _spanCacheado!;
     }
 
     final TextStyle baseStyle = (style ?? const TextStyle()).copyWith(
@@ -201,82 +238,108 @@ class CppSyntaxHighlighterController extends TextEditingController {
       color: tokens.sintaxisTexto,
     );
 
+    final List<TextSpan> spans = [];
     int ultimoIndice = 0;
 
     for (final Match match in _tokenRegex.allMatches(codigo)) {
       if (match.start > ultimoIndice) {
-        spans.add(TextSpan(
-          text: codigo.substring(ultimoIndice, match.start),
-          style: baseStyle,
-        ));
+        spans.add(
+          TextSpan(
+            text: codigo.substring(ultimoIndice, match.start),
+            style: baseStyle,
+          ),
+        );
       }
 
       final String matchText = match.group(0)!;
 
       if (matchText.startsWith('//') || matchText.startsWith('/*')) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(
-            color: tokens.sintaxisComentario,
-            fontStyle: FontStyle.italic,
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(
+              color: tokens.sintaxisComentario,
+              fontStyle: FontStyle.italic,
+            ),
           ),
-        ));
+        );
       } else if (matchText.startsWith('#')) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(
-            color: tokens.sintaxisDirectiva,
-            fontWeight: FontWeight.bold,
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(
+              color: tokens.sintaxisDirectiva,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-        ));
+        );
       } else if (matchText.startsWith('"') || matchText.startsWith("'")) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(color: tokens.sintaxisCadena),
-        ));
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(color: tokens.sintaxisCadena),
+          ),
+        );
       } else if (_numeroRegex.hasMatch(matchText)) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(color: tokens.sintaxisNumero),
-        ));
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(color: tokens.sintaxisNumero),
+          ),
+        );
       } else if (_palabrasReservadas.contains(matchText)) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(
-            color: tokens.sintaxisPalabraClave,
-            fontWeight: FontWeight.bold,
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(
+              color: tokens.sintaxisPalabraClave,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-        ));
+        );
       } else if (_tiposDatos.contains(matchText)) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(
-            color: tokens.sintaxisTipo,
-            fontWeight: FontWeight.w600,
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(
+              color: tokens.sintaxisTipo,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ));
+        );
       } else if (_builtinsArduinoEsp32.contains(matchText)) {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle.copyWith(color: tokens.sintaxisBuiltin),
-        ));
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle.copyWith(color: tokens.sintaxisBuiltin),
+          ),
+        );
       } else {
-        spans.add(TextSpan(
-          text: matchText,
-          style: baseStyle,
-        ));
+        spans.add(
+          TextSpan(
+            text: matchText,
+            style: baseStyle,
+          ),
+        );
       }
 
       ultimoIndice = match.end;
     }
 
     if (ultimoIndice < codigo.length) {
-      spans.add(TextSpan(
-        text: codigo.substring(ultimoIndice),
-        style: baseStyle,
-      ));
+      spans.add(
+        TextSpan(
+          text: codigo.substring(ultimoIndice),
+          style: baseStyle,
+        ),
+      );
     }
 
-    return TextSpan(style: baseStyle, children: spans);
+    final result = TextSpan(style: baseStyle, children: spans);
+    _ultimoCodigoCache = codigo;
+    _ultimaFirmaTemaCache = firmaTema;
+    _ultimoFontSizeCache = fontSize;
+    _spanCacheado = result;
+    return result;
   }
 }

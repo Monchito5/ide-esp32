@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:ide_core/ide_core.dart';
 
 import '../../nucleo/editor_state.dart';
+import '../../servicios/api_editor.dart';
 
 /// Menu desplegable "Editar" del modulo Editor.
 class MenuEditWidget extends StatelessWidget {
@@ -11,11 +12,13 @@ class MenuEditWidget extends StatelessWidget {
     required this.editorState,
     required this.onGoToLineRequested,
     required this.onReplaceInFilesRequested,
+    this.api,
   });
 
   final EditorState editorState;
   final VoidCallback onGoToLineRequested;
   final VoidCallback onReplaceInFilesRequested;
+  final ApiEditor? api;
 
   @override
   Widget build(BuildContext context) {
@@ -64,8 +67,9 @@ class MenuEditWidget extends StatelessWidget {
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content:
-                      Text('Código copiado en formato Markdown para foro.'),
+                  content: Text(
+                    'Código copiado en formato Markdown para foro.',
+                  ),
                   duration: Duration(seconds: 2),
                 ),
               );
@@ -99,10 +103,10 @@ class MenuEditWidget extends StatelessWidget {
             onReplaceInFilesRequested();
             break;
           case 'increaseFontSize':
-            editorState.increaseFontSize();
+            editorState.increaseFontSize(api: api);
             break;
           case 'decreaseFontSize':
-            editorState.decreaseFontSize();
+            editorState.decreaseFontSize(api: api);
             break;
         }
       },
@@ -113,40 +117,115 @@ class MenuEditWidget extends StatelessWidget {
           _item(tokensMenu, 'redo', 'Rehacer (Redo)', 'Ctrl+Y', Icons.redo),
           const PopupMenuDivider(),
           _item(tokensMenu, 'cut', 'Cortar (Cut)', 'Ctrl+X', Icons.content_cut),
-          _item(tokensMenu, 'copy', 'Copiar (Copy)', 'Ctrl+C',
-              Icons.content_copy),
-          _item(tokensMenu, 'paste', 'Pegar (Paste)', 'Ctrl+V',
-              Icons.content_paste),
-          _item(tokensMenu, 'selectAll', 'Seleccionar todo', 'Ctrl+A',
-              Icons.select_all),
-          _item(tokensMenu, 'goToLine', 'Ir a la línea...', 'Ctrl+G',
-              Icons.arrow_forward),
-          _item(tokensMenu, 'copyForForum', 'Copiar para foro (Markdown)', '',
-              Icons.forum),
+          _item(
+            tokensMenu,
+            'copy',
+            'Copiar (Copy)',
+            'Ctrl+C',
+            Icons.content_copy,
+          ),
+          _item(
+            tokensMenu,
+            'paste',
+            'Pegar (Paste)',
+            'Ctrl+V',
+            Icons.content_paste,
+          ),
+          _item(
+            tokensMenu,
+            'selectAll',
+            'Seleccionar todo',
+            'Ctrl+A',
+            Icons.select_all,
+          ),
+          _item(
+            tokensMenu,
+            'goToLine',
+            'Ir a la línea...',
+            'Ctrl+G',
+            Icons.arrow_forward,
+          ),
+          _item(
+            tokensMenu,
+            'copyForForum',
+            'Copiar para foro (Markdown)',
+            'Ctrl+Shift+C',
+            Icons.forum,
+          ),
           const PopupMenuDivider(),
-          _item(tokensMenu, 'comment', 'Comentar / Descomentar', 'Ctrl+/',
-              Icons.comment),
-          _item(tokensMenu, 'increaseIndent', 'Aumentar sangría', 'Ctrl+]',
-              Icons.format_indent_increase),
-          _item(tokensMenu, 'decreaseIndent', 'Disminuir sangría', 'Ctrl+[',
-              Icons.format_indent_decrease),
-          _item(tokensMenu, 'autoFormat', 'Formato automático (Auto Format)',
-              'Shift+Alt+F', Icons.format_align_left),
+          _item(
+            tokensMenu,
+            'comment',
+            'Comentar / Descomentar',
+            'Ctrl+/',
+            Icons.comment,
+          ),
+          _item(
+            tokensMenu,
+            'increaseIndent',
+            'Aumentar sangría',
+            'Ctrl+]',
+            Icons.format_indent_increase,
+          ),
+          _item(
+            tokensMenu,
+            'decreaseIndent',
+            'Disminuir sangría',
+            'Ctrl+[',
+            Icons.format_indent_decrease,
+          ),
+          _item(
+            tokensMenu,
+            'autoFormat',
+            'Formato automático (Auto Format)',
+            'Shift+Alt+F',
+            Icons.format_align_left,
+          ),
           const PopupMenuDivider(),
           _item(tokensMenu, 'find', 'Buscar (Find)', 'Ctrl+F', Icons.search),
-          _item(tokensMenu, 'findNext', 'Buscar siguiente', 'F3',
-              Icons.arrow_downward),
-          _item(tokensMenu, 'findPrevious', 'Buscar anterior', 'Shift+F3',
-              Icons.arrow_upward),
-          _item(tokensMenu, 'useSelectionForFind', 'Usar selección para buscar',
-              'Ctrl+E', Icons.find_in_page),
-          _item(tokensMenu, 'replaceInFiles', 'Reemplazar en archivos...',
-              'Ctrl+Shift+F', Icons.find_replace),
+          _item(
+            tokensMenu,
+            'findNext',
+            'Buscar siguiente',
+            'F3',
+            Icons.arrow_downward,
+          ),
+          _item(
+            tokensMenu,
+            'findPrevious',
+            'Buscar anterior',
+            'Shift+F3',
+            Icons.arrow_upward,
+          ),
+          _item(
+            tokensMenu,
+            'useSelectionForFind',
+            'Usar selección para buscar',
+            'Ctrl+E',
+            Icons.find_in_page,
+          ),
+          _item(
+            tokensMenu,
+            'replaceInFiles',
+            'Reemplazar en archivos...',
+            'Ctrl+Shift+F',
+            Icons.find_replace,
+          ),
           const PopupMenuDivider(),
-          _item(tokensMenu, 'increaseFontSize', 'Aumentar tamaño de fuente',
-              'Ctrl++', Icons.zoom_in),
-          _item(tokensMenu, 'decreaseFontSize', 'Disminuir tamaño de fuente',
-              'Ctrl+-', Icons.zoom_out),
+          _item(
+            tokensMenu,
+            'increaseFontSize',
+            'Aumentar tamaño de fuente',
+            'Ctrl++',
+            Icons.zoom_in,
+          ),
+          _item(
+            tokensMenu,
+            'decreaseFontSize',
+            'Disminuir tamaño de fuente',
+            'Ctrl+-',
+            Icons.zoom_out,
+          ),
         ];
       },
     );

@@ -1,169 +1,100 @@
 # Reporte de Validación Técnica — Módulo Editor (Equipo Rojo)
 
-**Fecha**: 12 de noviembre de 2026  
-**Rama**: `feature/modulo-editor-equipo-rojo`  
+**Fecha de actualización**: 2 de diciembre de 2026  
+**Rama**: `feature/editor-cierre-equipo-rojo` (basada en `develop`)  
 **Equipo responsable**: Equipo Rojo (Víctor Gael Solorzano Sánchez, Cesar Josué Soto Langarica, Claudio Nathaniel Suárez del Real Ramírez)  
-**Proyecto**: ESP32 IDE (Referencia: Arduino IDE 2.3.10)  
+**Proyecto**: ESP32 IDE (Referencia: Arduino IDE 2.3.10 y Espressif ESP-IDF)  
 
 ---
 
-## 1. Resumen Ejecutivo
+## 1. Resumen Ejecutivo y Transparencia de Alcance
 
-Se implementó de manera modular el **Módulo Editor** para el IDE ESP32 en estricto cumplimiento con la arquitectura del monorepo, las reglas de namespace packages (PEP 420 sin `__init__.py`), los contratos de API y el plan de pruebas de la especificación técnica de Equipo Rojo.
+Este reporte documenta el estado real del **Módulo Editor (`modules/editor`)** tras aplicar todas las correcciones internas derivadas de la auditoría técnica (`C2`–`C4`, `A1`–`A10`, `M1`–`M12`).
 
-Todas las pruebas de validación técnica (unitarias, integración de rutas, controladores de dominio y firma de CI/CD) fueron ejecutadas con un **100% de éxito**.
+> [!IMPORTANT]
+> **Integración con el shell (`LayoutPrincipal` — Hallazgo C1):**  
+> Al sincronizar esta rama con `origin/develop` (`a9853d6`), `ModuloEditor` y `VistaEditor` quedan integrados en `LayoutPrincipal` mediante `EstadoEspacioTrabajoIde` y `AccionesEditorIde`, preservando tanto los diagnósticos del compilador en el gutter como todas las remediaciones internas de auditoría (`C2`–`C4`, `A1`–`A10`, `M1`–`M12`).
+
+> [!NOTE]
+> **Estado real de ejecución de pruebas en este entorno:**  
+> - **Backend Python (`pytest`)**: **Ejecutado y verificado localmente** (`12/12 PASSED`, cobertura global en `editor_backend`: **86%**).  
+> - **Frontend Flutter (`flutter test`)**: **Implementado y auditado estáticamente**, pero **NO ejecutado localmente** porque el SDK de Flutter/Dart no está instalado en este equipo. Su validación definitiva corre en GitHub Actions (`.github/workflows/ci-dart.yml`).
 
 ---
 
-## 2. Inventario de Cambios
+## 2. Remediaciones Aplicadas de la Auditoría
 
-### A. Archivos Creados
-
-| Componente | Ruta del Archivo | Descripción |
+| ID | Severidad | Corrección Implementada |
 |---|---|---|
-| **SQL** | `sql/02_schema_editor.sql` | Esquema para persistencia de configuración del editor e historial de búsquedas. |
-| **Contrato** | `shared/contratos/editor/api_v1.json` | Contrato JSON versión 1.0.0 para `/api/v1/editor`. |
-| **Backend** | `modules/editor/backend/pyproject.toml` | Configuración del paquete Python `editor-backend`. |
-| **Backend** | `modules/editor/backend/conftest.py` | Configuración de pytest para imports absolutos. |
-| **Backend** | `modules/editor/backend/editor_backend/models.py` | Entidades de dominio (`ConfiguracionEditor`, `CoincidenciaArchivo`, `ResultadoBusquedaArchivos`). |
-| **Backend** | `modules/editor/backend/editor_backend/modulo.py` | Punto de entrada público `registrar(app)` para FastAPI. |
-| **Backend** | `modules/editor/backend/editor_backend/routes.py` | Endpoints API (`/formato`, `/buscar-archivos`, `/reemplazar-archivos`, `/configuracion`). |
-| **Backend** | `modules/editor/backend/editor_backend/controllers/format_controller.py` | Auto Format para C/C++/Arduino con reglas de indentación. |
-| **Backend** | `modules/editor/backend/editor_backend/controllers/search_controller.py` | Búsqueda y reemplazo en archivos del proyecto (`.ino`, `.cpp`, `.h`). |
-| **Backend** | `modules/editor/backend/editor_backend/controllers/config_controller.py` | Control de límites y persistencia de configuración. |
-| **Backend** | `modules/editor/backend/pruebas/unitarias/test_modulo_editor.py` | Pruebas unitarias pytest del backend. |
-| **Frontend** | `modules/editor/frontend/pubspec.yaml` | Dependencias del paquete Dart `editor_ui`. |
-| **Frontend** | `modules/editor/frontend/analysis_options.yaml` | Reglas de linter para Flutter/Dart. |
-| **Frontend** | `modules/editor/frontend/lib/editor_ui.dart` | Exportación pública de la biblioteca. |
-| **Frontend** | `modules/editor/frontend/lib/modulo_editor.dart` | Implementación del contrato `ModuloIde` (`id: 'editor'`). |
-| **Frontend** | `modules/editor/frontend/lib/nucleo/syntax_highlighter.dart` | Resaltado de sintaxis C/C++/Arduino ESP32 (Dev B - César). |
-| **Frontend** | `modules/editor/frontend/lib/nucleo/edit_manager.dart` | Comandos de edición: Undo, Redo, Cut, Copy, Paste, Comment, Indent (Dev A - Víctor). |
-| **Frontend** | `modules/editor/frontend/lib/nucleo/search_manager.dart` | Motor de búsqueda, navegación circular y reemplazo (Dev B/C). |
-| **Frontend** | `modules/editor/frontend/lib/nucleo/editor_state.dart` | Estado reactivo, métricas de cursor y zoom de fuente (Dev A/C). |
-| **Frontend** | `modules/editor/frontend/lib/nucleo/shortcut_manager.dart` | Mapeo unificado de atajos de teclado (Dev C - Nathaniel). |
-| **Frontend** | `modules/editor/frontend/lib/ui/vistas/vista_editor.dart` | Vista principal con números de línea dinámicos y status bar. |
-| **Frontend** | `modules/editor/frontend/lib/ui/componentes/menu_edit_widget.dart` | Menú desplegable "Edit" completo (Sección 11 del doc). |
-| **Frontend** | `modules/editor/frontend/lib/ui/componentes/find_replace_bar.dart` | Barra flotante de búsqueda y reemplazo. |
-| **Frontend** | `modules/editor/frontend/lib/ui/componentes/dialogo_ir_a_linea.dart` | Cuadro modal "Go to Line" con validación de rangos. |
-| **Frontend** | `modules/editor/frontend/lib/ui/componentes/dialogo_reemplazar_archivos.dart` | Cuadro modal para "Replace in Files". |
-| **Frontend** | `modules/editor/frontend/lib/servicios/api_editor.dart` | Cliente HTTP para los endpoints de FastAPI. |
-| **Frontend** | `modules/editor/frontend/test/modulo_test.dart` | Pruebas unitarias en Dart/Flutter. |
-| **Doc** | `modules/editor/README.md` | Documentación del módulo y distribución de tareas. |
-| **Tests** | `tests/editor_tests.py` | Suite de pruebas de integración automatizadas. |
-
-### B. Archivos Modificados e Integrados
-
-| Archivo | Motivo del Cambio |
-|---|---|
-| `core/backend/ide_core/config/constants.py` | Registro de `"editor_backend.modulo"` en `MODULOS_REGISTRADOS`. |
-| `apps/ide/pubspec.yaml` | Inclusión de la dependencia `editor_ui: path: ../../modules/editor/frontend`. |
-| `apps/ide/lib/nucleo/registro_modulos.dart` | Registro de `ModuloEditor()` en la lista de módulos activos. |
-| `docs/api/CONTRATO.md` | Documentación del prefijo `/api/v1/editor`. |
-| `.github/workflows/ci-python.yml` | Inclusión del módulo editor en linters y pruebas de CI. |
-| `.github/workflows/ci-dart.yml` | Inclusión del módulo editor en pruebas de Flutter. |
-| `tests/sprint02_tests.py` | Compatibilidad con FastAPI 0.139+ (`_IncludedRouter`). |
+| **C1** | Crítico | Documentado con transparencia: `LayoutPrincipal` no se modifica en esta rama para respetar el aislamiento de `core/frontend`. |
+| **C2** | Crítico | `search_controller.py` restringe búsqueda/reemplazo a `DIRECTORIO_DATOS / "proyectos"` (rechazando directorios fuera de alcance con HTTP `403`), valida términos vacíos/solo espacios (HTTP `400`), impone límites (`200` archivos, `500` coincidencias, `2 MB`/archivo) y elimina `ruta_absoluta` de las respuestas HTTP. |
+| **C3** | Crítico | `EditorState` escucha a `SearchManager` y `FindReplaceBar` usa `ListenableBuilder(listenable: sm)`; `modulo_test.dart` verifica el montaje/desmontaje real de `FindReplaceBar` en pantalla y `"Sin resultados"`. |
+| **C4** | Crítico | `SearchManager` rastrea `_textoIndexado` y reindexa automáticamente ante cualquier cambio en `controller.text`, validando rangos antes de cortar subcadenas. |
+| **A1** | Alto | `EditManager.paste()` inserta al final del documento cuando `!selection.isValid` (sin foco previo) en lugar de reemplazar todo el texto. |
+| **A2** | Alto | `EditManager.toggleComment()` corrige el límite exacto (`<= finLineaActual`) para no afectar la línea anterior y preserva la selección para re-toggle inmediato. |
+| **A3** | Alto | `EditManager.cut()` aplica el cambio al `controller` sincrónicamente antes de `await Clipboard.setData(...)`. |
+| **A4** | Alto | `SearchManager.replace()` y `replaceAll()` invocan `editManager.registrarCambio()` y `sincronizarEstadoActual()`. |
+| **A5 / M11** | Alto / Medio | Fixture `autouse` en `test_modulo_editor.py` y `_bd_aislada` en `test_editor_api_s6.py` aíslan `RUTA_BD`, `_POOL_ACTIVO`, `DIRECTORIO_PROYECTOS_DEFECTO` y `_configuracion_actual` sin tocar `datos/ide.db`. |
+| **A6** | Alto | `test_editor_api_s6.py::test_formato_codigo_cpp` valida línea por línea la indentación exacta en lugar de una disyunción tautológica. |
+| **A7** | Alto | `EditorState` implementa `cargarConfiguracion(api)` y `guardarConfiguracion(api)`, conectados desde `VistaEditor`, `MenuEditWidget` y `EditorShortcutWrapper`. |
+| **A8** | Alto | `search_controller.py` usa `newline=""` (preserva LF/CRLF), escritura atómica con `tempfile` + `os.replace`, omisión segura de archivos no UTF-8 (`archivos_omitidos`) y `exitoso: False` ante directorios inválidos. |
+| **A9** | Alto | Caché de `TextSpan` en `CppSyntaxHighlighterController`, caché de `_totalLineas` en `EditorState` y `testWidgets` real de renderizado de `VistaEditor` con `2,500` líneas en `modulo_test.dart`. |
+| **A10** | Alto | Guardia `if (!mounted) return;` en `DialogoReemplazarArchivos`, timeouts de `10 s` y `dispose()` en `ApiEditor`. |
+| **M1** | Medio | `format_controller.py` y `EditManager.autoFormatLocal()` ignoran llaves y `/*` dentro de comentarios `//`, bloques `/* ... */` y cadenas literales. |
+| **M2** | Medio | `palabra_completa` aplica `(?<!\w)` / `(?!\w)` solo en extremos alfanuméricos, soportando términos con símbolos como `count++`. |
+| **M3** | Medio | Agregado `Ctrl+Shift+C` (*Copy for Forum*), `Ctrl+Shift+=`, `Ctrl+Add`, `NumpadAdd` y `NumpadSubtract`. *(Limitación conocida: atajos específicos de macOS `Cmd` y distribuciones de teclado ES/LatAm para `/` y `[]` requieren validación en hardware).* |
+| **M4** | Medio | `reemplazar_en_archivos` usa `_buscar_interno` sin duplicar fila en `editor_historial_busqueda` (verificado `total == 2` exacto). |
+| **M5** | Medio | `config_controller.py` sincroniza estado con `threading.Lock()` y upsert atómico (`ON CONFLICT(id) DO UPDATE`) sobre `id = 1`. |
+| **M6** | Medio | `ApiEditor` propaga `exitoso: False` y `error` en errores de red y códigos HTTP `4xx`/`5xx`, con timeouts de `10 s` y método `dispose()`. |
+| **M7** | Medio | Actualizado `shared/contratos/editor/api_v1.json` con `palabra_completa`, `GET /historial-busqueda`, `tema_editor` y respuesta real de `PUT /configuracion`. |
+| **M8** | Medio | `tests/editor_tests.py` resuelve `MONOREPO_ROOT` desde `__file__` (independiente del `cwd`) y se documenta como script auxiliar manual (CI ejecuta `modules/editor/backend/pruebas/`). |
+| **M9** | Medio | `VistaEditor` añade scroll horizontal al área de código para evitar desalineación del gutter y `EditorState` calcula `Ln/Col` usando `extentOffset`. |
+| **M10** | Medio | `DialogoReemplazarArchivos` y `MenuEditWidget` usan `TokensIde.of(context)`; `CppSyntaxHighlighterController` incorpora paleta dedicada de Alto Contraste (`>= 7:1`). |
+| **M12** | Medio | `EditManager.decreaseIndent()` retira tabulaciones iniciales (`\t`) además de espacios. |
 
 ---
 
-## 3. Matriz de Requerimientos y Cobertura de Pruebas
+## 3. Matriz de Requerimientos y Estado Real de Validación (`TC-001`..`TC-026`)
 
-| ID Requerimiento | Funcionalidad | Componente Implementado | Caso de Prueba | Resultado |
+| Caso | Req. | Funcionalidad | Suite | Estado Real |
 |---|---|---|---|---|
-| **REQ-001** | Undo | `EditManager.undo()` | TC-001 | **PASSED** |
-| **REQ-002** | Redo | `EditManager.redo()` | TC-002 | **PASSED** |
-| **REQ-003** | Copy | `EditManager.copy()` | TC-004 | **PASSED** |
-| **REQ-004** | Find | `SearchManager.buscar()` | TC-014, TC-023 | **PASSED** |
-| **REQ-005** | Cut | `EditManager.cut()` | TC-003 | **PASSED** |
-| **REQ-006** | Paste | `EditManager.paste()` | TC-005 | **PASSED** |
-| **REQ-007** | Select All | `EditManager.selectAll()` | TC-006 | **PASSED** |
-| **REQ-008** | Go to Line | `EditManager.goToLine()` / `DialogoIrALinea` | TC-007, TC-024 | **PASSED** |
-| **REQ-009** | Copy for Forum | `EditManager.copyForForum()` | TC-008 | **PASSED** |
-| **REQ-010** | Comment / Uncomment | `EditManager.toggleComment()` | TC-009, TC-010 | **PASSED** |
-| **REQ-011** | Increase Indent | `EditManager.increaseIndent()` | TC-011 | **PASSED** |
-| **REQ-012** | Decrease Indent | `EditManager.decreaseIndent()` | TC-012 | **PASSED** |
-| **REQ-013** | Auto Format | `format_controller.py` / `EditManager.autoFormatLocal()` | TC-013 | **PASSED** |
-| **REQ-014** | Find Next | `SearchManager.findNext()` (circular) | TC-015 | **PASSED** |
-| **REQ-015** | Find Previous | `SearchManager.findPrevious()` (circular) | TC-016 | **PASSED** |
-| **REQ-016** | Use Selection for Find | `SearchManager.useSelectionForFind()` | TC-017 | **PASSED** |
-| **REQ-017** | Replace in Files | `search_controller.py` / `DialogoReemplazarArchivos` | TC-018, TC-025 | **PASSED** |
-| **REQ-018** | Increase Font Size | `EditorState.increaseFontSize()` | TC-019 | **PASSED** |
-| **REQ-019** | Decrease Font Size | `EditorState.decreaseFontSize()` | TC-020 | **PASSED** |
-| **REQ-020** | Keyboard shortcuts | `EditorShortcutWrapper` | TC-021 | **PASSED** |
-| **REQ-021** | Menú/Atajo Unificados | `MenuEditWidget` + `Shortcuts/Actions` | TC-022 | **PASSED** |
-| **REQ-022** | Robustez / Límites | Validación en Go to Line, búsqueda y zoom | TC-023, TC-024 | **PASSED** |
+| **TC-001** | REQ-001 | Undo (programático y escritura manual por palabras) | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-002** | REQ-002 | Redo sobre historial previamente deshecho | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-003** | REQ-005 | Cut sincronizado hacia portapapeles | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-004** | REQ-003 | Copy sin mutar documento | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-005** | REQ-006 | Paste en cursor y sin foco previo | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-006** | REQ-007 | Select All | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-007** | REQ-008 | Go to Line válido (base 1) | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-008** | REQ-009 | Copy for Forum (` ```cpp `) | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-009 / 010** | REQ-010 | Comment / Uncomment (inicio de línea y multilínea) | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-011 / 012** | REQ-011/012 | Increase / Decrease Indent (espacios y `\t`) | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-013** | REQ-013 | Auto Format (backend ejecutado / frontend en CI) | `test_modulo_editor.py`, `test_editor_api_s6.py`, `modulo_test.dart` | **Backend PASSED / Frontend Pendiente CI** |
+| **TC-014..017** | REQ-004/014..016 | Find, Next/Previous circular, símbolos (`count++`), Selection | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-018 / 025** | REQ-017 | Replace in Files acotado, LF preservado y palabra completa | `test_modulo_editor.py`, `test_editor_api_s6.py`, `modulo_test.dart` | **Backend PASSED / Frontend Pendiente CI** |
+| **TC-019 / 020** | REQ-018/019 | Ajuste de fuente (8..36 pt) y persistencia SQLite | `test_editor_api_s6.py`, `modulo_test.dart` | **Backend PASSED / Frontend Pendiente CI** |
+| **TC-021 / 022** | REQ-020/021 | WidgetTest de menú, atajos y `FindReplaceBar` real | `modulo_test.dart` | **Pendiente CI (`ci-dart.yml`)** |
+| **TC-023 / 024** | REQ-022 | Condiciones límite (0 resultados, líneas fuera de rango, Latin-1) | `test_modulo_editor.py`, `modulo_test.dart` | **Backend PASSED / Frontend Pendiente CI** |
+| **TC-026** | REQ-023 | Rendimiento 2,500 líneas (`43.33 ms` backend; widget en CI) | `test_modulo_editor.py`, `modulo_test.dart` | **Backend PASSED / Frontend Pendiente CI** |
 
 ---
 
-## 4. Evidencia de Ejecución de Pruebas
+## 4. Evidencia Local Ejecutada (Python)
 
-### A. Pruebas Unitarias Pytest (Core + Herramientas + Editor)
-```
-collected 8 items
-
-core/backend/pruebas/unitarias/test_constants.py::test_version_core_definida PASSED [ 12%]
-core/backend/pruebas/unitarias/test_constants.py::test_prefijo_api PASSED            [ 25%]
-modules/herramientas/backend/pruebas/unitarias/test_modulo.py::test_modulo_identificado PASSED [ 37%]
-modules/editor/backend/pruebas/unitarias/test_modulo_editor.py::test_modulo_identificado PASSED [ 50%]
-modules/editor/backend/pruebas/unitarias/test_modulo_editor.py::test_models_configuracion PASSED [ 62%]
-modules/editor/backend/pruebas/unitarias/test_modulo_editor.py::test_formatear_codigo_cpp_basico PASSED [ 75%]
-modules/editor/backend/pruebas/unitarias/test_modulo_editor.py::test_controlador_configuracion PASSED [ 87%]
-modules/editor/backend/pruebas/unitarias/test_modulo_editor.py::test_rutas_editor PASSED [100%]
-
-============================== 8 passed in 0.53s ==============================
+### A. Pytest (`modules/editor/backend/pruebas`) — `12/12 PASSED`, `86%` cobertura
+```text
+modules/editor/backend/editor_backend/controllers/config_controller.py      49      6    88%
+modules/editor/backend/editor_backend/controllers/format_controller.py      79     19    76%
+modules/editor/backend/editor_backend/controllers/search_controller.py     153     27    82%
+modules/editor/backend/editor_backend/models.py                             23      0   100%
+modules/editor/backend/editor_backend/modulo.py                              6      0   100%
+modules/editor/backend/editor_backend/routes.py                             53      0   100%
+TOTAL                                                                      363     52    86%
+======================== 12 passed in 1.63s ========================
 ```
 
-### B. Pruebas de Integración Automatizadas (`tests/editor_tests.py`)
-```
-=== Running Editor Module (Equipo Rojo) Automated Tests ===
-
-test_editor_models PASSED
-test_editor_format PASSED
-test_editor_config PASSED
-test_editor_search PASSED
-test_editor_modulo_registrar PASSED
-test_ci_cd_signature PASSED (0 __init__.py)
-
-=== Results: 6 passed, 0 failed ===
-=== ALL EDITOR TESTS PASSED ===
-```
-
-### C. Pruebas de Regresión Previas (`tests/sprint02_tests.py`)
-```
-=== Running sprint-02 automated tests ===
-
-test_domain_imports PASSED
-test_controllers_imports PASSED
-test_routes_imports PASSED
-test_modulo_registrar PASSED
-test_models_entities PASSED
-  Archivos __init__.py fuera de venv/.git/build: 0
-test_ci_cd_signature PASSED
-
-=== Results: 6 passed, 0 failed ===
-=== ALL TESTS PASSED ===
-```
-
-### D. Verificación PEP 420 (Ausencia de `__init__.py`)
-```bash
-python -c "import pathlib; ign = {'venv', '.venv', '.git', 'build', 'dist', '.pytest_cache'}; matches = [p for p in pathlib.Path('.').rglob('__init__.py') if not any(i in p.parts for i in ign)]; print(matches); exit(1 if matches else 0)"
-# Resultado: [] -> Código de salida 0 (Sin infracciones).
-```
-
----
-
-## 5. Estado de Git y Pasos para Push Seguro
-
-La rama de trabajo actual es **`feature/modulo-editor-equipo-rojo`**, aislada de `main` y `develop`.
-
-Para registrar el commit y subir los cambios a GitHub:
-
-```bash
-# 1. Agregar los archivos al stage
-git add .
-
-# 2. Realizar el commit firmado
-git commit -m "feat(editor): implementacion del modulo editor y suite de validacion (Equipo Rojo)"
-
-# 3. Subir la rama segura al repositorio remoto
-git push -u origin feature/modulo-editor-equipo-rojo
-```
+### B. Gates de Calidad Verificados
+* **PEP 420 (`0` archivos `__init__.py`)**: Verificado (`[]`).
+* **`black --check` (los 7 paquetes backend)**: `86 files would be left unchanged` (código de salida `0`).
+* **`isort --check-only` (los 7 paquetes backend)**: Sin diferencias (código de salida `0`).
+* **Script auxiliar `tests/editor_tests.py`**: `7/7 PASSED` (formateador 2,500 líneas en `43.33 ms`).
+* **Auditoría estática Dart (`modules/editor/frontend`)**: `0` líneas fuera de 80 columnas y comas finales consistentes en los 14 archivos del módulo.

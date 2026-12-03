@@ -17,10 +17,12 @@ package-dir = {"" = "."}
 
 [tool.black]
 line-length = 100
+target-version = ["py311", "py312"]
 
 [tool.isort]
 profile = "black"
-known_first_party = ["editor_backend", "ide_core"]
+line_length = 100
+known_first_party = ["ide_core"]
 
 [tool.pytest.ini_options]
 testpaths = ["pruebas"]

@@ -44,202 +44,240 @@ class _FindReplaceBarState extends State<FindReplaceBar> {
     super.dispose();
   }
 
+  Widget _botonCompacto({
+    required IconData icono,
+    required Color color,
+    required String tooltip,
+    required VoidCallback onPressed,
+    double size = 16,
+  }) {
+    return IconButton(
+      icon: Icon(icono, size: size, color: color),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(
+        minWidth: 24,
+        minHeight: 24,
+      ),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size(24, 24),
+        fixedSize: const Size(24, 24),
+        padding: EdgeInsets.zero,
+      ),
+      tooltip: tooltip,
+      onPressed: onPressed,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final sm = widget.searchManager;
     final tokens = TokensIde.of(context);
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 440),
-      child: Container(
-        margin: const EdgeInsets.only(top: 8, right: 16),
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: tokens.superficieElevada,
-          borderRadius: BorderRadius.circular(6),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black38,
-              blurRadius: 8,
-              offset: Offset(0, 4),
-            ),
-          ],
-          border: Border.all(color: tokens.bordeControl),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                IconButton(
-                  icon: Icon(
-                    _mostrarReemplazo
-                        ? Icons.keyboard_arrow_down
-                        : Icons.keyboard_arrow_right,
-                    color: tokens.textoSecundario,
-                    size: 18,
-                  ),
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 24, minHeight: 24),
-                  tooltip: 'Alternar reemplazo',
-                  onPressed: () {
-                    setState(() => _mostrarReemplazo = !_mostrarReemplazo);
-                  },
-                ),
-                Expanded(
-                  child: SizedBox(
-                    height: 28,
-                    child: TextField(
-                      controller: _findController,
-                      style:
-                          TextStyle(color: tokens.textoPrimario, fontSize: 12),
-                      decoration: InputDecoration(
-                        hintText: 'Buscar (Find)...',
-                        hintStyle: TextStyle(
-                            color: tokens.textoSecundario, fontSize: 12),
-                        filled: true,
-                        fillColor: tokens.fondo,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 0),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(3),
-                          borderSide: BorderSide(color: tokens.bordeControl),
-                        ),
-                      ),
-                      onChanged: (val) => sm.buscar(val),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  sm.terminoBusqueda.isEmpty
-                      ? ''
-                      : (sm.totalCoincidencias > 0
-                          ? '${sm.indiceActual + 1} de ${sm.totalCoincidencias}'
-                          : 'Sin resultados'),
-                  style: TextStyle(
-                    color: sm.totalCoincidencias > 0
-                        ? tokens.textoSecundario
-                        : tokens.advertencia,
-                    fontSize: 11,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                IconButton(
-                  icon: Icon(
-                    Icons.text_format,
-                    size: 16,
-                    color: sm.sensibleMayusculas
-                        ? tokens.primario
-                        : tokens.textoSecundario,
-                  ),
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 24, minHeight: 24),
-                  tooltip: 'Coincidir mayúsculas / minúsculas',
-                  onPressed: () =>
-                      sm.setSensibleMayusculas(!sm.sensibleMayusculas),
-                ),
-                IconButton(
-                  icon: Icon(
-                    Icons.space_bar,
-                    size: 16,
-                    color: sm.palabraCompleta
-                        ? tokens.primario
-                        : tokens.textoSecundario,
-                  ),
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 24, minHeight: 24),
-                  tooltip: 'Solo palabras completas',
-                  onPressed: () => sm.setPalabraCompleta(!sm.palabraCompleta),
-                ),
-                IconButton(
-                  icon: Icon(Icons.arrow_upward,
-                      size: 16, color: tokens.textoPrimario),
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 24, minHeight: 24),
-                  tooltip: 'Coincidencia anterior (Shift+F3)',
-                  onPressed: sm.findPrevious,
-                ),
-                IconButton(
-                  icon: Icon(Icons.arrow_downward,
-                      size: 16, color: tokens.textoPrimario),
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 24, minHeight: 24),
-                  tooltip: 'Siguiente coincidencia (F3)',
-                  onPressed: sm.findNext,
-                ),
-                IconButton(
-                  icon: Icon(Icons.close,
-                      size: 16, color: tokens.textoSecundario),
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 24, minHeight: 24),
-                  tooltip: 'Cerrar (Esc)',
-                  onPressed: () => sm.setBarraVisible(false),
+    return ListenableBuilder(
+      listenable: sm,
+      builder: (context, _) {
+        if (sm.terminoBusqueda != _findController.text) {
+          _findController.text = sm.terminoBusqueda;
+        }
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Container(
+            margin: const EdgeInsets.only(top: 8, right: 16),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: tokens.superficieElevada,
+              borderRadius: BorderRadius.circular(6),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 8,
+                  offset: Offset(0, 4),
                 ),
               ],
+              border: Border.all(color: tokens.bordeControl),
             ),
-            if (_mostrarReemplazo) ...[
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  const SizedBox(width: 24),
-                  Expanded(
-                    child: SizedBox(
-                      height: 28,
-                      child: TextField(
-                        controller: _replaceController,
-                        style: TextStyle(
-                            color: tokens.textoPrimario, fontSize: 12),
-                        decoration: InputDecoration(
-                          hintText: 'Reemplazar por...',
-                          hintStyle: TextStyle(
-                              color: tokens.textoSecundario, fontSize: 12),
-                          filled: true,
-                          fillColor: tokens.fondo,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 0),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(3),
-                            borderSide: BorderSide(color: tokens.bordeControl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    _botonCompacto(
+                      icono: _mostrarReemplazo
+                          ? Icons.keyboard_arrow_down
+                          : Icons.keyboard_arrow_right,
+                      color: tokens.textoSecundario,
+                      size: 18,
+                      tooltip: 'Alternar reemplazo',
+                      onPressed: () {
+                        setState(() => _mostrarReemplazo = !_mostrarReemplazo);
+                      },
+                    ),
+                    Expanded(
+                      child: SizedBox(
+                        height: 28,
+                        child: TextField(
+                          key: const Key('editor_campo_buscar'),
+                          controller: _findController,
+                          style: TextStyle(
+                            color: tokens.textoPrimario,
+                            fontSize: 12,
                           ),
+                          decoration: InputDecoration(
+                            hintText: 'Buscar (Find)...',
+                            hintStyle: TextStyle(
+                              color: tokens.textoSecundario,
+                              fontSize: 12,
+                            ),
+                            filled: true,
+                            fillColor: tokens.fondo,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 0,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(3),
+                              borderSide: BorderSide(
+                                color: tokens.bordeControl,
+                              ),
+                            ),
+                          ),
+                          onChanged: (val) => sm.buscar(val),
+                          onSubmitted: (_) => sm.findNext(),
                         ),
-                        onChanged: (val) => sm.setTerminoReemplazo(val),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  FilledButton(
-                    onPressed: () => sm.replace(_replaceController.text),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      minimumSize: const Size(60, 26),
+                    const SizedBox(width: 6),
+                    Text(
+                      sm.terminoBusqueda.isEmpty
+                          ? ''
+                          : (sm.totalCoincidencias > 0
+                              ? '${sm.indiceActual + 1} de '
+                                  '${sm.totalCoincidencias}'
+                              : 'Sin resultados'),
+                      style: TextStyle(
+                        color: sm.totalCoincidencias > 0
+                            ? tokens.textoSecundario
+                            : tokens.advertencia,
+                        fontSize: 11,
+                      ),
                     ),
-                    child: const Text('Reemplazar',
-                        style: TextStyle(fontSize: 10)),
-                  ),
-                  const SizedBox(width: 4),
-                  FilledButton(
-                    onPressed: () => sm.replaceAll(_replaceController.text),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      minimumSize: const Size(60, 26),
+                    const SizedBox(width: 6),
+                    _botonCompacto(
+                      icono: Icons.text_format,
+                      color: sm.sensibleMayusculas
+                          ? tokens.primario
+                          : tokens.textoSecundario,
+                      tooltip: 'Coincidir mayúsculas / minúsculas',
+                      onPressed: () {
+                        sm.setSensibleMayusculas(!sm.sensibleMayusculas);
+                      },
                     ),
-                    child: const Text('Todo', style: TextStyle(fontSize: 10)),
+                    _botonCompacto(
+                      icono: Icons.space_bar,
+                      color: sm.palabraCompleta
+                          ? tokens.primario
+                          : tokens.textoSecundario,
+                      tooltip: 'Solo palabras completas',
+                      onPressed: () {
+                        sm.setPalabraCompleta(!sm.palabraCompleta);
+                      },
+                    ),
+                    _botonCompacto(
+                      icono: Icons.arrow_upward,
+                      color: tokens.textoPrimario,
+                      tooltip: 'Coincidencia anterior (Shift+F3)',
+                      onPressed: sm.findPrevious,
+                    ),
+                    _botonCompacto(
+                      icono: Icons.arrow_downward,
+                      color: tokens.textoPrimario,
+                      tooltip: 'Siguiente coincidencia (F3)',
+                      onPressed: sm.findNext,
+                    ),
+                    _botonCompacto(
+                      icono: Icons.close,
+                      color: tokens.textoSecundario,
+                      tooltip: 'Cerrar (Esc)',
+                      onPressed: () => sm.setBarraVisible(false),
+                    ),
+                  ],
+                ),
+                if (_mostrarReemplazo) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const SizedBox(width: 24),
+                      Expanded(
+                        child: SizedBox(
+                          height: 28,
+                          child: TextField(
+                            controller: _replaceController,
+                            style: TextStyle(
+                              color: tokens.textoPrimario,
+                              fontSize: 12,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Reemplazar por...',
+                              hintStyle: TextStyle(
+                                color: tokens.textoSecundario,
+                                fontSize: 12,
+                              ),
+                              filled: true,
+                              fillColor: tokens.fondo,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 0,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(3),
+                                borderSide: BorderSide(
+                                  color: tokens.bordeControl,
+                                ),
+                              ),
+                            ),
+                            onChanged: (val) => sm.setTerminoReemplazo(val),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      FilledButton(
+                        onPressed: () => sm.replace(_replaceController.text),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(60, 26),
+                        ),
+                        child: const Text(
+                          'Reemplazar',
+                          style: TextStyle(fontSize: 10),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      FilledButton(
+                        onPressed: () => sm.replaceAll(_replaceController.text),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(60, 26),
+                        ),
+                        child: const Text(
+                          'Todo',
+                          style: TextStyle(fontSize: 10),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ],
-          ],
-        ),
-      ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
