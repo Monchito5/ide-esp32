@@ -73,7 +73,7 @@ class ContenidoAyuda {
   ContenidoAyuda._();
 
   static const String producto = 'ESP32 IDE';
-  static const String version = '1.0.0-beta';
+  static const String version = '1.0.0';
   static const String descripcion =
       'Entorno de Desarrollo Integrado optimizado para microcontroladores '
       'de la familia ESP32.';
@@ -134,7 +134,7 @@ class ContenidoAyuda {
       id: 'placa',
       pregunta: '¿Cómo selecciono la placa y la velocidad de carga?',
       respuesta: 'En la barra superior usa el selector de placa (por ejemplo '
-          'ESP32-S31 Dev Module) y el selector de puerto. Para la velocidad '
+          'ESP32-S3 DevKitC-1) y el selector de puerto. Para la velocidad '
           'de carga abre Herramientas > Velocidad de carga y elige 921600 '
           'baudios; si la carga falla, baja a 115200.',
     ),

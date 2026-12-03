@@ -21,7 +21,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Acerca de ESP32 IDE'), findsWidgets);
-    expect(find.textContaining('1.0.0-beta'), findsWidgets);
+    expect(find.textContaining('1.0.0'), findsWidgets);
+    expect(find.textContaining('1.0.0-beta'), findsNothing);
 
     await tester.tap(find.text('Cerrar'));
     await tester.pumpAndSettle();
