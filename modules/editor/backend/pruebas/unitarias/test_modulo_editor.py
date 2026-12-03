@@ -51,7 +51,9 @@ def test_models_configuracion():
     assert resumen.a_dict()["total_coincidencias"] == 1
 
 
-def test_formatear_codigo_cpp_basico_y_comentarios_en_linea():
+def test_formatear_codigo_cpp_basico_y_comentarios_en_linea(
+    monkeypatch: pytest.MonkeyPatch,
+):
     codigo = (
         "#include <stdio.h>\n"
         "// ver /* nota que no abre bloque\n"
@@ -59,6 +61,16 @@ def test_formatear_codigo_cpp_basico_y_comentarios_en_linea():
         'if(true){\nprintf("{no cuenta}");\n}\n'
         "}\n"
     )
+    # 1. Validar con el motor activo (clang-format en Linux o nativo en Windows)
+    res_activo = formatear_codigo_cpp(codigo, tab_size=2)
+    assert res_activo["exitoso"] is True
+    lineas_act = res_activo["codigo_formateado"].splitlines()
+    assert lineas_act[0] == "#include <stdio.h>"
+    assert any(l.startswith("  if") and l.endswith("{") for l in lineas_act)
+    assert '    printf("{no cuenta}");' in lineas_act
+
+    # 2. Validar deterministamente el formateador nativo (sin clang-format)
+    monkeypatch.setattr("shutil.which", lambda _: None)
     resultado = formatear_codigo_cpp(codigo, tab_size=2)
     assert resultado["exitoso"] is True
     lineas = resultado["codigo_formateado"].splitlines()

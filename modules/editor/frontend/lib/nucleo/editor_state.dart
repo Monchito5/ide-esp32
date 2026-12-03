@@ -129,9 +129,8 @@ class EditorState extends ChangeNotifier {
     _totalLineas = '\n'.allMatches(texto).length + 1;
 
     final seleccion = controller.selection;
-    final int offset = seleccion.isValid
-        ? seleccion.extentOffset.clamp(0, texto.length)
-        : 0;
+    final int offset =
+        seleccion.isValid ? seleccion.extentOffset.clamp(0, texto.length) : 0;
 
     final String textoHastaCursor = texto.substring(0, offset);
     final int saltos = '\n'.allMatches(textoHastaCursor).length;
