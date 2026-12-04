@@ -1,6 +1,7 @@
 # Archivo: modules/compilador/backend/compilador_backend/controllers/compile_controller.py
 """Controlador de compilacion ESP-IDF (idf.py set-target + idf.py build)."""
 
+import time
 from pathlib import Path
 
 from compilador_backend.utils.error_parser import (
@@ -13,9 +14,13 @@ from compilador_backend.utils.idf_workspace import (
     SOURCE_RE,
     TARGET_IDS,
     acquire_project,
+    cancel_project_build,
+    clear_compile_state,
     collect_binaries,
     current_target,
     get_workspace_dir,
+    is_project_compiling,
+    mark_compile_started,
     project_dir,
     registrar_ejecucion_bd,
     release_project,
@@ -106,19 +111,32 @@ def compilar_codigo(body: dict) -> JSONResponse:
             },
         )
 
+    cancel_previous = bool(body.get("cancelPrevious"))
     if not acquire_project(project_name):
-        return JSONResponse(
-            status_code=409,
-            content={
-                "success": False,
-                "message": "Este proyecto ya se esta compilando o flasheando.",
-                "result_summary": "Proyecto ocupado.",
-                "errors": [],
-                "diagnostics": [],
-            },
-        )
+        adquirido = False
+        if cancel_previous and is_project_compiling(project_name):
+            cancel_project_build(project_name)
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                time.sleep(0.05)
+                if acquire_project(project_name):
+                    adquirido = True
+                    break
+        if not adquirido:
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "success": False,
+                    "message": "Este proyecto ya se esta compilando o flasheando.",
+                    "result_summary": "Proyecto ocupado.",
+                    "errors": [],
+                    "diagnostics": [],
+                },
+            )
 
+    mark_compile_started(project_name)
     try:
+        timeout_cfg = float(body.get("timeoutSeconds") or 480.0)
         try:
             proj_dir = write_project(project_name, files)
         except Exception as exc:
@@ -135,7 +153,12 @@ def compilar_codigo(body: dict) -> JSONResponse:
 
         log_total = ""
         if current_target(proj_dir) != target:
-            st = run_idf(["set-target", target], cwd=proj_dir)
+            st = run_idf(
+                ["set-target", target],
+                cwd=proj_dir,
+                timeout_s=timeout_cfg,
+                cancel_project=project_name,
+            )
             log_total += st.get("output", "")
             if st.get("code") != 0:
                 if st.get("spawn_error") and not body.get("requireIdf"):
@@ -148,7 +171,11 @@ def compilar_codigo(body: dict) -> JSONResponse:
                 msg = (
                     "No se encontro ESP-IDF (idf.py)."
                     if st.get("spawn_error")
-                    else f"Fallo idf.py set-target {target}."
+                    else (
+                        f"Tiempo agotado en idf.py set-target {target}."
+                        if st.get("timed_out")
+                        else f"Fallo idf.py set-target {target}."
+                    )
                 )
                 registrar_ejecucion_bd(
                     tipo="compile",
@@ -177,7 +204,12 @@ def compilar_codigo(body: dict) -> JSONResponse:
                     },
                 )
 
-        build = run_idf(["build"], cwd=proj_dir)
+        build = run_idf(
+            ["build"],
+            cwd=proj_dir,
+            timeout_s=timeout_cfg,
+            cancel_project=project_name,
+        )
         log_total += build.get("output", "")
         parsed = parse_compiler_output(build.get("output", ""))
 
@@ -192,7 +224,11 @@ def compilar_codigo(body: dict) -> JSONResponse:
             msg = (
                 "No se encontro ESP-IDF (idf.py)."
                 if build.get("spawn_error")
-                else summarize_failure(parsed)
+                else (
+                    f"Tiempo agotado compilando {project_name}."
+                    if build.get("timed_out")
+                    else summarize_failure(parsed)
+                )
             )
             registrar_ejecucion_bd(
                 tipo="compile",
@@ -267,6 +303,7 @@ def compilar_codigo(body: dict) -> JSONResponse:
             },
         )
     finally:
+        clear_compile_state(project_name)
         release_project(project_name)
 
 

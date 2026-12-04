@@ -158,7 +158,13 @@ def identificar_placa_por_usb(
 
     # 2. Puentes USB-UART tipicos en DevKits ESP32
     if vid in VIDS_PUENTES_UART:
-        target = target_texto or "esp32"
+        if target_texto:
+            target = target_texto
+        elif vid == 0x1A86 and pid == 0x55D3:
+            # QinHeng CH343 suele equipar placas DevKit ESP32-S3 modernas
+            target = "esp32s3"
+        else:
+            target = "esp32"
         perfil = obtener_perfil_por_target(target)
         return {
             "es_esp32": True,
@@ -240,6 +246,18 @@ def sondear_chip_esptool(puerto: str, timeout: int = 5) -> dict:
         }
 
     try:
+        from herramientas_backend.controllers.monitor_serie import (
+            reanudar_monitor_puerto,
+            suspender_monitor_puerto,
+        )
+    except Exception:
+        suspender_monitor_puerto = None
+        reanudar_monitor_puerto = None
+
+    snap_monitor = (
+        suspender_monitor_puerto(puerto) if suspender_monitor_puerto else None
+    )
+    try:
         proceso = subprocess.run(
             cmd_base + ["--port", puerto, "chip_id"],
             capture_output=True,
@@ -269,6 +287,9 @@ def sondear_chip_esptool(puerto: str, timeout: int = 5) -> dict:
             "salida": "",
             "error": str(exc),
         }
+    finally:
+        if reanudar_monitor_puerto and snap_monitor is not None:
+            reanudar_monitor_puerto(snap_monitor)
 
     salida = f"{proceso.stdout}\n{proceso.stderr}".strip()
     if proceso.returncode != 0:

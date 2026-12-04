@@ -62,6 +62,18 @@ class AccionesEditorIde {
   final void Function(int linea)? irALinea;
 }
 
+/// Muestra numerica multicanal compartida entre Simulador y Plotter.
+@immutable
+class MuestraTelemetriaIde {
+  const MuestraTelemetriaIde({
+    required this.seq,
+    required this.canales,
+  });
+
+  final int seq;
+  final Map<String, double> canales;
+}
+
 /// Estado reactivo compartido entre Shell, Archivo, Editor, Sketch y Compilador.
 class EstadoEspacioTrabajoIde extends ChangeNotifier {
   static const String plantillaEspIdfPredeterminada = '''#include <stdio.h>
@@ -90,6 +102,10 @@ void app_main(void) {
       const <DiagnosticoCompilacionIde>[];
   List<String> _archivosProyecto = const <String>[];
   List<String> _archivosRecientes = const <String>[];
+  bool _simulacionEnEjecucion = false;
+  int _seqSimulacion = 0;
+  final List<MuestraTelemetriaIde> _muestrasSimulacion =
+      <MuestraTelemetriaIde>[];
 
   AccionesEditorIde? accionesEditor;
   void Function(String idDestino)? onSolicitarDestino;
@@ -113,6 +129,38 @@ void app_main(void) {
   List<String> get archivosProyecto => _archivosProyecto;
   List<String> get archivosRecientes => _archivosRecientes;
   int get revisionDocumento => _revisionDocumento;
+  bool get simulacionEnEjecucion => _simulacionEnEjecucion;
+  List<MuestraTelemetriaIde> get muestrasSimulacion =>
+      List<MuestraTelemetriaIde>.unmodifiable(_muestrasSimulacion);
+
+  void actualizarEstadoSimulacion(bool activa, {bool notificar = true}) {
+    if (_simulacionEnEjecucion == activa) return;
+    _simulacionEnEjecucion = activa;
+    if (notificar) notifyListeners();
+  }
+
+  void publicarMuestraSimulacion(Map<String, double> canales) {
+    final filtrados = <String, double>{};
+    canales.forEach((k, v) {
+      if (v.isFinite) filtrados[k] = v;
+    });
+    if (filtrados.isEmpty) return;
+    _seqSimulacion += 1;
+    _muestrasSimulacion.add(
+      MuestraTelemetriaIde(seq: _seqSimulacion, canales: filtrados),
+    );
+    if (_muestrasSimulacion.length > 300) {
+      _muestrasSimulacion.removeRange(0, _muestrasSimulacion.length - 300);
+    }
+    notifyListeners();
+  }
+
+  void limpiarMuestrasSimulacion() {
+    if (_muestrasSimulacion.isEmpty) return;
+    _muestrasSimulacion.clear();
+    _seqSimulacion = 0;
+    notifyListeners();
+  }
 
   void actualizarCodigo(
     String nuevo, {

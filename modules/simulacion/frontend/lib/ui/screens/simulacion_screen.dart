@@ -188,6 +188,7 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
   @override
   void dispose() {
     _timerRelojSimulacion?.cancel();
+    _workspace.actualizarEstadoSimulacion(false, notificar: false);
     _workspace.removeListener(_alCambiarCodigoWorkspace);
     _tiempoSimuladoNotifier.dispose();
     _estadoSenales.dispose();
@@ -336,6 +337,8 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
       }
     });
     _recalcularSenales();
+    _workspace.actualizarEstadoSimulacion(true);
+    _publicarTelemetriaSimulacion();
     _registrarLog('Simulación iniciada.');
     if (_diagrama.firmware == kFirmwareCodigoEditor) {
       for (final msg in _perfilCodigo.mensajesInicio) {
@@ -389,17 +392,68 @@ class _SimulacionScreenState extends State<SimulacionScreen> {
       }
       _tiempoSimuladoNotifier.value = _tiempoSimuladoSeg;
       _recalcularSenales();
+      _publicarTelemetriaSimulacion();
     });
+  }
+
+  void _publicarTelemetriaSimulacion() {
+    final canales = <String, double>{};
+    final gpio2 =
+        _estadoSenales.valorActual('esp:GPIO2') == NivelSenal.alto ? 1.0 : 0.0;
+    canales['gpio2'] = double.parse(
+      (gpio2 * _estadoSenales.cicloTrabajoDe('esp:GPIO2')).toStringAsFixed(2),
+    );
+    if (_diagrama.firmware == kFirmwareCodigoEditor) {
+      for (final pin in _perfilCodigo.pinesSalida) {
+        final ep = 'esp:GPIO$pin';
+        final activo =
+            _estadoSenales.valorActual(ep) == NivelSenal.alto ? 1.0 : 0.0;
+        canales['gpio$pin'] = double.parse(
+          (activo * _estadoSenales.cicloTrabajoDe(ep)).toStringAsFixed(2),
+        );
+      }
+      for (final linea in _perfilCodigo.mensajesCiclo) {
+        for (final m in RegExp(r'\b([A-Za-z_]\w*)\s*[:=]\s*(-?\d+(?:\.\d+)?)')
+            .allMatches(linea)) {
+          final v = double.tryParse(m.group(2)!);
+          if (v != null && v.isFinite) canales[m.group(1)!] = v;
+        }
+      }
+    }
+    for (final parte in _diagrama.partes) {
+      if (parte.tipo == 'ide-potentiometer') {
+        final defPct = double.tryParse(parte.attrs['posicion'] ?? '50') ?? 50.0;
+        final pos =
+            _estadoSenales.valorAnalogico(parte.id, defecto: defPct / 100.0);
+        canales['pot_v'] = double.parse((pos * 3.3).toStringAsFixed(2));
+      } else if (parte.tipo == 'ide-dht22') {
+        canales['temp'] = double.parse(
+          (25.0 + 2.5 * math.sin(_tiempoSimuladoSeg * 0.8)).toStringAsFixed(2),
+        );
+        canales['hum'] = double.parse(
+          (55.0 + 5.0 * math.cos(_tiempoSimuladoSeg * 0.6)).toStringAsFixed(2),
+        );
+      } else if (parte.tipo == 'ide-hc-sr04') {
+        canales['dist_cm'] = double.parse(
+          (40.0 + 25.0 * math.sin(_tiempoSimuladoSeg * 1.1))
+              .abs()
+              .toStringAsFixed(1),
+        );
+      }
+    }
+    _workspace.publicarMuestraSimulacion(canales);
   }
 
   void _pausarSimulacion() {
     _timerRelojSimulacion?.cancel();
+    _workspace.actualizarEstadoSimulacion(false);
     setState(() => _estadoEjecucion = EstadoEjecucionSimulador.pausado);
     _registrarLog('Simulación en pausa.');
   }
 
   void _detenerSimulacion() {
     _timerRelojSimulacion?.cancel();
+    _workspace.actualizarEstadoSimulacion(false);
     setState(() {
       _estadoEjecucion = _diagrama.firmware.trim().isEmpty
           ? EstadoEjecucionSimulador.sinFirmware

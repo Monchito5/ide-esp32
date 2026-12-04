@@ -7,6 +7,7 @@ Ejecucion:
     python -m ide_core.main
 """
 
+import os
 import sys
 
 from ide_core.config.setup import app
@@ -16,7 +17,12 @@ def main() -> int:
     """Punto de entrada principal del backend."""
     if not app.establecer_conexion():
         return 1
-    app.iniciar_app(recargar=True)
+    recargar = os.environ.get("IDE_RELOAD", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    app.iniciar_app(recargar=recargar)
     return 0
 
 

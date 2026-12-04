@@ -260,46 +260,62 @@ def _ejecutar_esptool_fisico(
     for off, ruta in pares_offset_ruta:
         argumentos.extend([off, ruta])
 
-    proc = subprocess.run(
-        argumentos,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=180,
-        check=False,
+    try:
+        from herramientas_backend.controllers.monitor_serie import (
+            reanudar_monitor_puerto,
+            suspender_monitor_puerto,
+        )
+    except Exception:
+        suspender_monitor_puerto = None
+        reanudar_monitor_puerto = None
+
+    snap_monitor = (
+        suspender_monitor_puerto(puerto) if suspender_monitor_puerto else None
     )
-    salida = f"{proc.stdout}\n{proc.stderr}".strip()
-    if proc.returncode != 0:
-        return False, False, salida, argumentos
-
-    if not verificar:
-        return True, False, salida, argumentos
-
-    verificado = "hash of data verified" in salida.lower()
-    if not verificado:
-        cmd_ver = cmd_base + [
-            "--chip",
-            target,
-            "--port",
-            puerto,
-            "verify-flash",
-        ]
-        for off, ruta in pares_offset_ruta:
-            cmd_ver.extend([off, ruta])
-        proc_ver = subprocess.run(
-            cmd_ver,
+    try:
+        proc = subprocess.run(
+            argumentos,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=120,
+            timeout=180,
             check=False,
         )
-        salida = f"{salida}\n{proc_ver.stdout}\n{proc_ver.stderr}".strip()
-        verificado = proc_ver.returncode == 0
+        salida = f"{proc.stdout}\n{proc.stderr}".strip()
+        if proc.returncode != 0:
+            return False, False, salida, argumentos
 
-    return verificado, verificado, salida, argumentos
+        if not verificar:
+            return True, False, salida, argumentos
+
+        verificado = "hash of data verified" in salida.lower()
+        if not verificado:
+            cmd_ver = cmd_base + [
+                "--chip",
+                target,
+                "--port",
+                puerto,
+                "verify-flash",
+            ]
+            for off, ruta in pares_offset_ruta:
+                cmd_ver.extend([off, ruta])
+            proc_ver = subprocess.run(
+                cmd_ver,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+                check=False,
+            )
+            salida = f"{salida}\n{proc_ver.stdout}\n{proc_ver.stderr}".strip()
+            verificado = proc_ver.returncode == 0
+
+        return verificado, verificado, salida, argumentos
+    finally:
+        if reanudar_monitor_puerto and snap_monitor is not None:
+            reanudar_monitor_puerto(snap_monitor)
 
 
 def flashear_bootloader(solicitud: SolicitudFlashBootloader) -> dict:

@@ -524,3 +524,57 @@ void app_main(void) {
     assert d_err["success"] is False
     assert d_err["program_output"] == []
     assert any(d["line"] == 3 for d in d_err["diagnostics"])
+
+
+def test_write_project_cmake_minimal_build_order(tmp_path, monkeypatch):
+    monkeypatch.setenv("COMPILADOR_WORKSPACE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        "compilador_backend.utils.idf_workspace._resolver_priv_requires_ligeros",
+        lambda files: (True, ["freertos", "driver", "spi_flash"]),
+    )
+
+    dir_proj = write_project(
+        "minimal_order_test",
+        [{"name": "main.c", "content": "void app_main(void) {}\n"}],
+    )
+    cmake_root = (dir_proj / "CMakeLists.txt").read_text(encoding="utf-8")
+    cmake_main = (dir_proj / "main" / "CMakeLists.txt").read_text(encoding="utf-8")
+
+    pos_include = cmake_root.index("include($ENV{IDF_PATH}/tools/cmake/project.cmake)")
+    pos_minimal = cmake_root.index("idf_build_set_property(MINIMAL_BUILD ON)")
+    pos_project = cmake_root.index("project(minimal_order_test)")
+    assert pos_include < pos_minimal < pos_project
+    assert "PRIV_REQUIRES freertos driver spi_flash" in cmake_main
+
+
+def test_cancel_previous_compile_and_cancel_endpoint(tmp_path, monkeypatch):
+    from compilador_backend.utils import idf_workspace
+
+    monkeypatch.setenv("COMPILADOR_WORKSPACE_DIR", str(tmp_path))
+    client = TestClient(_crear_app())
+
+    # Simular proyecto bloqueado mientras otro request entra con cancelPrevious=False vs True
+    assert idf_workspace.acquire_project("cancel_proj")
+    idf_workspace.mark_compile_started("cancel_proj")
+    try:
+        resp_409 = client.post(
+            "/api/v1/compilador/compile",
+            json={
+                "projectName": "cancel_proj",
+                "target": "esp32s3",
+                "code": "void app_main(void) {}\n",
+                "cancelPrevious": False,
+            },
+        )
+        assert resp_409.status_code == 409
+
+        resp_cancel = client.post(
+            "/api/v1/compilador/compile/cancel",
+            json={"projectName": "cancel_proj"},
+        )
+        assert resp_cancel.status_code == 200
+        assert resp_cancel.json()["success"] is True
+        assert idf_workspace.is_project_compiling("cancel_proj") is False
+    finally:
+        idf_workspace.clear_compile_state("cancel_proj")
+        idf_workspace.release_project("cancel_proj")

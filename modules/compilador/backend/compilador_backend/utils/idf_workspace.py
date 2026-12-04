@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -30,10 +31,31 @@ FILE_RE = re.compile(r"^[A-Za-z0-9_-]+\.(c|cpp|h|hpp)$")
 SOURCE_RE = re.compile(r"\.(c|cpp)$")
 PORT_RE = re.compile(r"^[A-Za-z0-9_./\\-]{1,128}$")
 _TARGET_CFG_RE = re.compile(r'^CONFIG_IDF_TARGET="([^"]+)"', re.MULTILINE)
+_HEAVY_IDF_RE = re.compile(
+    r"\b(esp_wifi|esp_http|esp_https|mqtt_client|lwip|esp_bt|nimble|"
+    r"nvs_flash|esp_spiffs|esp_vfs_fat|mdns|sdmmc|tinyusb|usb/)\b"
+)
+_LIGHT_COMPONENTS = (
+    "freertos",
+    "log",
+    "esp_timer",
+    "driver",
+    "esp_driver_gpio",
+    "esp_driver_uart",
+    "esp_driver_ledc",
+    "esp_driver_i2c",
+    "esp_driver_spi",
+    "esp_adc",
+    "spi_flash",
+)
 
 _STATE_LOCK = threading.Lock()
 proyectos_ocupados: set[str] = set()
+proyectos_compilando: set[str] = set()
 puertos_ocupados: set[str] = set()
+_PROCESOS_COMPILACION: dict[str, subprocess.Popen] = {}
+_CACHE_VERSION_IDF: tuple[float, dict] | None = None
+_TTL_CACHE_VERSION_S = 300.0
 
 
 def get_workspace_dir() -> Path:
@@ -95,6 +117,7 @@ def run_process(
     on_line: Callable[[str], None] | None = None,
     timeout_s: float | None = None,
     nombre: str | None = None,
+    cancel_project: str | None = None,
 ) -> dict:
     """Ejecuta un proceso hijo capturando salida completa y lineas en vivo."""
     proc_env = dict(env or os.environ)
@@ -113,6 +136,7 @@ def run_process(
             cwd=str(cwd) if cwd else None,
             env=proc_env,
             shell=shell,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -137,6 +161,10 @@ def run_process(
             "spawn_error": True,
             "timed_out": False,
         }
+
+    if cancel_project:
+        with _STATE_LOCK:
+            _PROCESOS_COMPILACION[cancel_project] = proc
 
     timer: threading.Timer | None = None
     if timeout_s is not None and timeout_s > 0:
@@ -195,6 +223,10 @@ def run_process(
         if on_line is not None and pending.strip():
             on_line(pending.strip())
     finally:
+        if cancel_project:
+            with _STATE_LOCK:
+                if _PROCESOS_COMPILACION.get(cancel_project) is proc:
+                    _PROCESOS_COMPILACION.pop(cancel_project, None)
         if timer is not None:
             timer.cancel()
         if proc.stdout is not None:
@@ -209,6 +241,28 @@ def run_process(
         "spawn_error": False,
         "timed_out": timed_out,
     }
+
+
+def _terminar_proceso_arbol(proc: subprocess.Popen) -> None:
+    """Termina un subproceso y sus hijos de forma segura."""
+    try:
+        if os.name == "nt" and proc.poll() is None:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                timeout=3,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        if proc.poll() is None:
+            proc.kill()
+    except Exception:
+        pass
+    if proc.stdout is not None:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
 
 
 def run_idf(args: list[str], **kwargs) -> dict:
@@ -239,6 +293,26 @@ def write_if_changed(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
+def _resolver_priv_requires_ligeros(files: list[dict]) -> tuple[bool, list[str]]:
+    """Determina si el sketch puede compilar con MINIMAL_BUILD ON de ESP-IDF."""
+    contenido_total = "\n".join(str(f.get("content") or "") for f in files)
+    if _HEAVY_IDF_RE.search(contenido_total):
+        return False, []
+
+    _py, _script, env = _obtener_entorno_espressif()
+    idf_path_raw = env.get("IDF_PATH", "").strip()
+    if not idf_path_raw:
+        return False, []
+    comps_dir = Path(idf_path_raw) / "components"
+    if not comps_dir.is_dir():
+        return False, []
+
+    reqs = [c for c in _LIGHT_COMPONENTS if (comps_dir / c).is_dir()]
+    if not reqs:
+        return False, []
+    return True, reqs
+
+
 def write_project(project_name: str, files: list[dict]) -> Path:
     """Genera/actualiza estructura CMake minima de un proyecto ESP-IDF."""
     root = project_dir(project_name)
@@ -251,15 +325,22 @@ def write_project(project_name: str, files: list[dict]) -> Path:
             entry.unlink()
 
     for f in files:
-        (main_dir / f["name"]).write_text(f["content"], encoding="utf-8")
+        write_if_changed(main_dir / f["name"], f["content"])
 
+    usar_minimo, reqs = _resolver_priv_requires_ligeros(files)
     fuentes = " ".join(f'"{f["name"]}"' for f in files if SOURCE_RE.search(f["name"]))
+    linea_minimal = "idf_build_set_property(MINIMAL_BUILD ON)\n" if usar_minimo else ""
+    bloque_req = (
+        f'\n                       PRIV_REQUIRES {" ".join(reqs)}' if reqs else ""
+    )
+
     write_if_changed(
         root / "CMakeLists.txt",
         (
             "# Generado por el IDE ESP32 - no editar a mano\n"
             "cmake_minimum_required(VERSION 3.16)\n"
             "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"
+            f"{linea_minimal}"
             f"project({project_name})\n"
         ),
     )
@@ -268,7 +349,7 @@ def write_project(project_name: str, files: list[dict]) -> Path:
         (
             "# Generado por el IDE ESP32 - no editar a mano\n"
             f"idf_component_register(SRCS {fuentes}\n"
-            '                       INCLUDE_DIRS ".")\n'
+            f'                       INCLUDE_DIRS "."{bloque_req})\n'
         ),
     )
     return root
@@ -337,6 +418,39 @@ def acquire_project(project_name: str) -> bool:
 def release_project(project_name: str) -> None:
     with _STATE_LOCK:
         proyectos_ocupados.discard(project_name)
+
+
+def mark_compile_started(project_name: str) -> None:
+    with _STATE_LOCK:
+        proyectos_compilando.add(project_name)
+
+
+def clear_compile_state(project_name: str) -> None:
+    with _STATE_LOCK:
+        proyectos_compilando.discard(project_name)
+        _PROCESOS_COMPILACION.pop(project_name, None)
+
+
+def is_project_compiling(project_name: str) -> bool:
+    with _STATE_LOCK:
+        return project_name in proyectos_compilando
+
+
+def cancel_project_build(project_name: str) -> bool:
+    """Cancela la compilacion activa del proyecto para evitar 409 tras timeout."""
+    with _STATE_LOCK:
+        proc = _PROCESOS_COMPILACION.get(project_name)
+        en_compilacion = (
+            project_name in proyectos_compilando or project_name in proyectos_ocupados
+        )
+        if proc is None:
+            proyectos_compilando.discard(project_name)
+            proyectos_ocupados.discard(project_name)
+            _PROCESOS_COMPILACION.pop(project_name, None)
+    if proc is not None:
+        _terminar_proceso_arbol(proc)
+        return True
+    return en_compilacion
 
 
 def acquire_port(port: str) -> bool:

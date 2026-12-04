@@ -58,6 +58,7 @@ class ApiCompilador {
     required String projectName,
     required String target,
     required List<Map<String, String>> files,
+    bool cancelPrevious = true,
   }) async {
     try {
       final resp = await _client
@@ -68,26 +69,48 @@ class ApiCompilador {
               'projectName': projectName,
               'target': target,
               'files': files,
+              'cancelPrevious': cancelPrevious,
             }),
           )
           .timeout(_timeoutLargo);
+      if (resp.body.trim().isEmpty) {
+        return {
+          'success': false,
+          'message': 'Respuesta vacia del servidor (HTTP ${resp.statusCode}).',
+          'errors': const [],
+          'diagnostics': const [],
+        };
+      }
       final datos = jsonDecode(resp.body) as Map<String, dynamic>;
       return datos;
     } on TimeoutException {
       return {
         'success': false,
-        'message': 'Tiempo de espera agotado durante la compilacion ESP-IDF.',
+        'message': 'Tiempo de espera agotado al compilar.',
         'errors': const [],
         'diagnostics': const [],
       };
     } catch (e) {
       return {
         'success': false,
-        'message': 'No se pudo conectar al backend Compilador: $e',
+        'message': 'No se pudo conectar al compilador: $e',
         'errors': const [],
         'diagnostics': const [],
       };
     }
+  }
+
+  Future<void> cancelarCompilacion(
+      {String projectName = 'esp32_sketch'}) async {
+    try {
+      await _client
+          .post(
+            Uri.parse('$baseUrl/compile/cancel'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'projectName': projectName}),
+          )
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
   }
 
   Future<List<Map<String, dynamic>>> listarProyectos() async {

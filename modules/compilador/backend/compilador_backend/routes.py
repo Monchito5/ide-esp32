@@ -3,6 +3,7 @@
 
 import asyncio
 import re
+import time
 
 from compilador_backend.controllers.compile_controller import (
     compilar_codigo,
@@ -19,24 +20,53 @@ from compilador_backend.controllers.flash_controller import (
     obtener_estado_flasheo,
     verificar_conexion,
 )
-from compilador_backend.utils.idf_workspace import TARGETS, run_idf
+from compilador_backend.utils.idf_workspace import (
+    TARGETS,
+    cancel_project_build,
+    run_idf,
+)
 from fastapi import APIRouter, Body, Query, WebSocket
 
 from ide_core.config.constants import PREFIJO_API
 
 router = APIRouter(prefix=f"{PREFIJO_API}/compilador", tags=["Compilador ESP-IDF"])
 _IDF_VER_RE = re.compile(r"ESP-IDF v[^\s]+")
+_RUN_IDF_ORIGINAL = run_idf
+_HEALTH_CACHE: tuple[float, str | None] | None = None
+_HEALTH_CACHE_TTL_S = 300.0
 
 
 @router.get("/health")
 def endpoint_salud_compilador() -> dict:
-    """Verifica disponibilidad del modulo compilador y de idf.py."""
-    res = run_idf(["--version"])
+    """Verifica disponibilidad del modulo compilador y de idf.py con cache."""
+    global _HEALTH_CACHE
+    idf_version: str | None = None
+    usar_cache = run_idf is _RUN_IDF_ORIGINAL and _HEALTH_CACHE is not None
+    if usar_cache and _HEALTH_CACHE is not None:
+        ts, cached_ver = _HEALTH_CACHE
+        if (time.monotonic() - ts) < _HEALTH_CACHE_TTL_S:
+            return {
+                "status": "OK",
+                "service": "ESP32 IDE Backend (Compilador ESP-IDF)",
+                "idf": cached_ver,
+                "idfError": (
+                    None
+                    if cached_ver
+                    else "idf.py no disponible: configura IDF_PATH o instala Espressif ESP-IDF."
+                ),
+            }
+
+    res = (
+        run_idf(["--version"], timeout_s=15.0)
+        if run_idf is _RUN_IDF_ORIGINAL
+        else run_idf(["--version"])
+    )
     output = (res.get("output") or "").strip()
-    idf_version = None
     if res.get("code") == 0:
         match = _IDF_VER_RE.search(output)
         idf_version = match.group(0) if match else (output or "ESP-IDF")
+    if run_idf is _RUN_IDF_ORIGINAL:
+        _HEALTH_CACHE = (time.monotonic(), idf_version)
     return {
         "status": "OK",
         "service": "ESP32 IDE Backend (Compilador ESP-IDF)",
@@ -47,6 +77,14 @@ def endpoint_salud_compilador() -> dict:
             else "idf.py no disponible: configura IDF_PATH o instala Espressif ESP-IDF."
         ),
     }
+
+
+@router.post("/compile/cancel")
+def endpoint_cancelar_compilacion(payload: dict = Body(default={})) -> dict:
+    """Cancela una compilacion en curso para liberar el bloqueo del proyecto."""
+    project_name = str((payload or {}).get("projectName") or "esp32_sketch").strip()
+    cancelado = cancel_project_build(project_name)
+    return {"success": True, "cancelled": cancelado, "projectName": project_name}
 
 
 @router.get("/boards")

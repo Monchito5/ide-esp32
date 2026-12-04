@@ -139,3 +139,54 @@ def test_estado_esp_idf_sin_instalacion_no_falla():
     assert estado["esp_idf_disponible"] is False
     assert "targets_soportados" in estado
     assert "esp32s3" in estado["targets_soportados"]
+
+
+def test_identificar_ch343_default_esp32s3_y_arbitraje_puerto():
+    import herramientas_backend.controllers.monitor_serie as mon_mod
+
+    info = identificar_placa_por_usb(
+        vid=0x1A86,
+        pid=0x55D3,
+        descripcion="USB-Enhanced-SERIAL CH343 (COM3)",
+        fabricante="wch.cn",
+    )
+    assert info["es_esp32"] is True
+    assert info["target_idf"] == "esp32s3"
+
+    class _FakeSerial:
+        def __init__(self, *args, **kwargs):
+            self.is_open = True
+            self.in_waiting = 0
+
+        def readline(self):
+            return b""
+
+        def write(self, data):
+            return len(data)
+
+        def flush(self):
+            pass
+
+        def close(self):
+            self.is_open = False
+
+    with patch.object(mon_mod.gestor_monitor_global, "_serial_factory", _FakeSerial):
+        try:
+            mon_mod.conectar_monitor_serie(
+                mon_mod.SolicitudConectarMonitor(
+                    puerto="COM99", baudrate=115200, modo="fisico"
+                )
+            )
+            assert mon_mod.estado_monitor_serie()["conectado"] is True
+
+            snap = mon_mod.suspender_monitor_puerto("COM99")
+            assert snap is not None
+            assert snap["puerto"] == "COM99"
+            assert mon_mod.estado_monitor_serie()["conectado"] is False
+
+            mon_mod.reanudar_monitor_puerto(snap)
+            restaurado = mon_mod.estado_monitor_serie()
+            assert restaurado["conectado"] is True
+            assert restaurado["puerto"] == "COM99"
+        finally:
+            mon_mod.desconectar_monitor_serie()

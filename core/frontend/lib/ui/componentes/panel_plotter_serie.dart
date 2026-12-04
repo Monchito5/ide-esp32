@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../temas/tema_ide.dart';
 import '../temas/tokens_ide.dart';
+import '../../nucleo/estado_espacio_trabajo.dart';
 
 /// Muestra individual multicanal para el Plotter Serie.
 class MuestraPlotter {
@@ -27,11 +28,19 @@ class PanelPlotterSerie extends StatefulWidget {
     required this.apiBase,
     this.muestrasIniciales = const [],
     this.onLogIde,
+    this.puertoFisico,
+    this.modoSimulacion = false,
+    this.espacioTrabajo,
+    this.iniciarEnVivo = false,
   });
 
   final String apiBase;
   final List<MuestraPlotter> muestrasIniciales;
   final void Function(String mensaje)? onLogIde;
+  final String? puertoFisico;
+  final bool modoSimulacion;
+  final EstadoEspacioTrabajoIde? espacioTrabajo;
+  final bool iniciarEnVivo;
 
   @override
   State<PanelPlotterSerie> createState() => _PanelPlotterSerieState();
@@ -48,9 +57,33 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
   bool _escalaAuto = true;
   bool _enVivo = false;
   bool _sincronizando = false;
+  bool _intentandoConexionFisica = false;
   int _ultimoSeq = 0;
+  int _ultimoSeqSim = 0;
   int _pasoDemo = 0;
   Timer? _timerEnVivo;
+
+  static bool _esPuertoFisicoValido(String? puerto) {
+    final limpio = puerto?.trim() ?? '';
+    return limpio.isNotEmpty && limpio.toUpperCase() != 'EMU0';
+  }
+
+  bool get _hayPlacaFisicaConectada =>
+      !widget.modoSimulacion && _esPuertoFisicoValido(widget.puertoFisico);
+
+  bool get _simulacionActiva =>
+      widget.espacioTrabajo?.simulacionEnEjecucion ?? false;
+
+  String get _etiquetaFuente {
+    if (_hayPlacaFisicaConectada) {
+      return 'Placa física (${widget.puertoFisico!.trim()})';
+    }
+    if (_simulacionActiva ||
+        (widget.espacioTrabajo?.muestrasSimulacion.isNotEmpty ?? false)) {
+      return 'Modo Simulación';
+    }
+    return widget.modoSimulacion ? 'Simulación en espera' : 'Sin placa / Demo';
+  }
 
   @override
   void initState() {
@@ -64,28 +97,126 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
         }
       }
     }
-    if (_muestras.isEmpty) {
-      _sincronizarDesdeBackend();
+    widget.espacioTrabajo?.addListener(_alCambiarEspacioTrabajo);
+    if (widget.iniciarEnVivo && _muestras.isEmpty) {
+      _alternarEnVivo(true);
+    } else if (_muestras.isEmpty) {
+      if (_hayPlacaFisicaConectada) {
+        _sincronizarDesdeBackend();
+      } else {
+        _sincronizarDesdeSimulacion();
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PanelPlotterSerie oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.espacioTrabajo != widget.espacioTrabajo) {
+      oldWidget.espacioTrabajo?.removeListener(_alCambiarEspacioTrabajo);
+      widget.espacioTrabajo?.addListener(_alCambiarEspacioTrabajo);
+    }
+    if (oldWidget.puertoFisico != widget.puertoFisico ||
+        oldWidget.modoSimulacion != widget.modoSimulacion) {
+      if (_hayPlacaFisicaConectada) {
+        _sincronizarDesdeBackend();
+      } else {
+        _sincronizarDesdeSimulacion();
+      }
     }
   }
 
   @override
   void dispose() {
+    widget.espacioTrabajo?.removeListener(_alCambiarEspacioTrabajo);
     _timerEnVivo?.cancel();
     _yMinCtrl.dispose();
     _yMaxCtrl.dispose();
     super.dispose();
   }
 
+  void _alCambiarEspacioTrabajo() {
+    if (!mounted || _hayPlacaFisicaConectada) return;
+    _sincronizarDesdeSimulacion();
+  }
+
   void _alternarEnVivo(bool activo) {
     _timerEnVivo?.cancel();
     setState(() => _enVivo = activo);
     if (activo) {
-      _sincronizarDesdeBackend();
+      _sincronizarFuenteActiva();
       _timerEnVivo = Timer.periodic(const Duration(milliseconds: 400), (_) {
         if (!_enVivo) return;
-        _sincronizarDesdeBackend();
+        _sincronizarFuenteActiva();
       });
+    }
+  }
+
+  Future<void> _sincronizarFuenteActiva() async {
+    if (_hayPlacaFisicaConectada) {
+      await _sincronizarDesdeBackend();
+    } else {
+      _sincronizarDesdeSimulacion();
+    }
+  }
+
+  void _sincronizarDesdeSimulacion() {
+    final simMuestras = widget.espacioTrabajo?.muestrasSimulacion;
+    if (simMuestras == null || simMuestras.isEmpty || !mounted) return;
+    if (_ultimoSeqSim > simMuestras.last.seq) {
+      _ultimoSeqSim = 0;
+    }
+    final nuevas =
+        simMuestras.where((m) => m.seq > _ultimoSeqSim && m.canales.isNotEmpty);
+    if (nuevas.isEmpty) return;
+
+    setState(() {
+      for (final m in nuevas) {
+        _ultimoSeqSim = m.seq;
+        for (final c in m.canales.keys) {
+          if (!_canalesDetectados.contains(c)) {
+            _canalesDetectados.add(c);
+          }
+        }
+        _muestras.add(MuestraPlotter(seq: m.seq, canales: m.canales));
+      }
+      if (_muestras.length > 500) {
+        _muestras.removeRange(0, _muestras.length - 500);
+      }
+    });
+  }
+
+  Future<void> _asegurarConexionFisicaPlotter() async {
+    if (!_hayPlacaFisicaConectada || _intentandoConexionFisica) return;
+    _intentandoConexionFisica = true;
+    try {
+      final estadoResp = await http
+          .get(Uri.parse('${widget.apiBase}/herramientas/monitor-serie/estado'))
+          .timeout(const Duration(seconds: 1));
+      if (estadoResp.statusCode != 200) return;
+      final est = jsonDecode(estadoResp.body) as Map<String, dynamic>;
+      final conectado = est['conectado'] == true;
+      final puertoActual = est['puerto']?.toString().trim() ?? '';
+      final puertoObjetivo = widget.puertoFisico!.trim();
+      if (conectado &&
+          puertoActual.toUpperCase() == puertoObjetivo.toUpperCase()) {
+        return;
+      }
+      await http
+          .post(
+            Uri.parse('${widget.apiBase}/herramientas/monitor-serie/conectar'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'puerto': puertoObjetivo,
+              'baudrate': 115200,
+              'modo': 'fisico',
+            }),
+          )
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Silencioso si el backend o puerto está ocupado temporalmente (ej. flasheando).
+    } finally {
+      _intentandoConexionFisica = false;
     }
   }
 
@@ -93,6 +224,9 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
     if (_sincronizando) return;
     _sincronizando = true;
     try {
+      if (_hayPlacaFisicaConectada) {
+        await _asegurarConexionFisicaPlotter();
+      }
       final uri =
           Uri.parse('${widget.apiBase}/herramientas/plotter/muestras').replace(
         queryParameters: {
@@ -140,6 +274,11 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
   }
 
   Future<void> _generarRafagaMuestras() async {
+    if (!_hayPlacaFisicaConectada &&
+        (widget.espacioTrabajo?.muestrasSimulacion.isNotEmpty ?? false)) {
+      _sincronizarDesdeSimulacion();
+      return;
+    }
     try {
       final estadoResp = await http
           .get(Uri.parse('${widget.apiBase}/herramientas/monitor-serie/estado'))
@@ -232,6 +371,45 @@ class _PanelPlotterSerieState extends State<PanelPlotterSerie> {
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
                     color: tokens.textoPrimario,
+                  ),
+                ),
+                Container(
+                  key: const Key('plotter_badge_fuente'),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: tokens.fondo,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: (_hayPlacaFisicaConectada || _simulacionActiva)
+                          ? tokens.primario
+                          : tokens.borde,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _hayPlacaFisicaConectada
+                            ? Icons.usb
+                            : (_simulacionActiva
+                                ? Icons.memory
+                                : Icons.sensors_off),
+                        size: 13,
+                        color: (_hayPlacaFisicaConectada || _simulacionActiva)
+                            ? tokens.primario
+                            : tokens.textoSecundario,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _etiquetaFuente,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textoPrimario,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 FilterChip(

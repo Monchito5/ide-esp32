@@ -882,9 +882,59 @@ class GestorMonitorSerie:
             "muestras": muestras,
         }
 
+    def suspender_puerto_si_activo(self, puerto: str) -> Optional[dict[str, Any]]:
+        """Libera temporalmente un puerto serie fisico activo antes de esptool/flash."""
+        objetivo = (puerto or "").strip().upper()
+        if not objetivo:
+            return None
+        with self._lock:
+            puerto_actual = str(self._config.get("puerto") or "").strip().upper()
+            activo = (
+                self._config.get("modo") == "fisico"
+                and puerto_actual == objetivo
+                and (
+                    self._conectado
+                    or self._serial_handle is not None
+                    or (self._stop_event is not None and not self._stop_event.is_set())
+                )
+            )
+            if not activo:
+                return None
+            instantanea = dict(self._config)
+        self.desconectar()
+        time.sleep(0.15)
+        return instantanea
+
+    def reanudar_puerto_suspendido(self, instantanea: Optional[dict[str, Any]]) -> None:
+        """Reabre la sesion serial fisica previamente suspendida."""
+        if not instantanea:
+            return
+        try:
+            self.conectar(
+                puerto=str(instantanea.get("puerto") or ""),
+                baudrate=int(instantanea.get("baudrate") or 115200),
+                databits=int(instantanea.get("databits") or 8),
+                stopbits=float(instantanea.get("stopbits") or 1.0),
+                parity=str(instantanea.get("parity") or "N"),
+                modo=str(instantanea.get("modo") or "fisico"),
+                auto_reconectar=bool(instantanea.get("auto_reconectar", True)),
+            )
+        except Exception:
+            pass
+
 
 gestor_monitor_global = GestorMonitorSerie()
 atexit.register(gestor_monitor_global.sincronizar_persistencia, 1.5)
+
+
+def suspender_monitor_puerto(puerto: str) -> Optional[dict[str, Any]]:
+    """Hook de arbitraje de puerto serial antes de esptool o flasheo."""
+    return gestor_monitor_global.suspender_puerto_si_activo(puerto)
+
+
+def reanudar_monitor_puerto(instantanea: Optional[dict[str, Any]]) -> None:
+    """Restaura el monitor serie tras finalizar esptool o flasheo."""
+    gestor_monitor_global.reanudar_puerto_suspendido(instantanea)
 
 
 def conectar_monitor_serie(solicitud: SolicitudConectarMonitor) -> dict[str, Any]:

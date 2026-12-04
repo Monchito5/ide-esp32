@@ -68,16 +68,25 @@ def _localizar_python_venv_espressif(idf_dir: Optional[Path]) -> Optional[Path]:
     """Obtiene el ejecutable Python del entorno virtual aislado de Espressif EIM si existe."""
     if idf_dir is None:
         return None
-    carpeta_python = idf_dir.parent / "tools" / "python"
-    if carpeta_python.is_dir():
-        for exe in sorted(
-            carpeta_python.glob("*/venv/Scripts/python.exe"), reverse=True
-        ):
-            if exe.is_file():
-                return exe
-        for exe in sorted(carpeta_python.glob("*/venv/bin/python"), reverse=True):
-            if exe.is_file():
-                return exe
+    try:
+        from sketch_backend.esp_idf_backend import _resolver_tools_y_python
+
+        _tools_dir, py_eim = _resolver_tools_y_python(idf_dir)
+        if py_eim is not None and py_eim.is_file():
+            return py_eim
+    except Exception:
+        pass
+    for raiz in (idf_dir.parent / "tools", Path(r"C:\Espressif\tools")):
+        carpeta_python = raiz / "python"
+        if carpeta_python.is_dir():
+            for exe in sorted(
+                carpeta_python.glob("*/venv/Scripts/python.exe"), reverse=True
+            ):
+                if exe.is_file():
+                    return exe
+            for exe in sorted(carpeta_python.glob("*/venv/bin/python"), reverse=True):
+                if exe.is_file():
+                    return exe
     return None
 
 
@@ -96,41 +105,34 @@ def localizar_esptool(idf_dir: Optional[Path] = None) -> Optional[str]:
 
 def _ejecutar_idf(comando: list[str], timeout: int = 60) -> dict:
     """Ejecuta un comando idf.py activando automaticamente el entorno Espressif/EIM."""
-    idf_en_path = shutil.which("idf.py")
     entorno = os.environ.copy()
+    ejecutable: Optional[list[str]] = None
 
-    if idf_en_path:
-        ejecutable = [idf_en_path] + comando
-    else:
-        idf_dir = localizar_instalacion_idf()
-        if idf_dir is None:
-            return {
-                "salida": "",
-                "error": (
-                    "ESP-IDF (idf.py) no encontrado. Configure IDF_PATH o instale "
-                    "Espressif ESP-IDF."
-                ),
-                "exitoso": False,
-            }
+    try:
+        from sketch_backend.esp_idf_backend import preparar_entorno_idf
 
-        python_prep = None
-        idf_script_prep = None
-        entorno_prep = None
-        try:
-            from sketch_backend.esp_idf_backend import preparar_entorno_idf
-
-            python_prep, idf_script_prep, entorno_prep, err_prep = (
-                preparar_entorno_idf()
-            )
-            if err_prep:
-                python_prep = None
-        except ImportError:
-            pass
-
-        if python_prep and idf_script_prep and entorno_prep:
+        python_prep, idf_script_prep, entorno_prep, err_prep = preparar_entorno_idf()
+        if not err_prep and python_prep and idf_script_prep and entorno_prep:
             entorno = entorno_prep
             ejecutable = [python_prep, str(idf_script_prep)] + comando
+    except ImportError:
+        pass
+
+    if ejecutable is None:
+        idf_en_path = shutil.which("idf.py")
+        if idf_en_path:
+            ejecutable = [idf_en_path] + comando
         else:
+            idf_dir = localizar_instalacion_idf()
+            if idf_dir is None:
+                return {
+                    "salida": "",
+                    "error": (
+                        "ESP-IDF (idf.py) no encontrado. Configure IDF_PATH o instale "
+                        "Espressif ESP-IDF."
+                    ),
+                    "exitoso": False,
+                }
             idf_script = idf_dir / "tools" / "idf.py"
             py_eim = _localizar_python_venv_espressif(idf_dir)
             python_exe = str(py_eim) if py_eim else (shutil.which("python") or "python")
@@ -147,16 +149,22 @@ def _ejecutar_idf(comando: list[str], timeout: int = 60) -> dict:
             entorno["PYTHONIOENCODING"] = "utf-8"
             ejecutable = [python_exe, str(idf_script)] + comando
 
+    popen_kwargs: dict[str, object] = {}
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
     try:
         result = subprocess.run(
             ejecutable,
             env=entorno,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
             check=False,
+            **popen_kwargs,
         )
         return {
             "salida": result.stdout.strip(),

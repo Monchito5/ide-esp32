@@ -50,6 +50,30 @@ def _publicar_menu_log(mensaje: str, nivel: str = "INFO") -> None:
         pass
 
 
+def _suspender_monitor(port: str):
+    try:
+        from herramientas_backend.controllers.monitor_serie import (
+            suspender_monitor_puerto,
+        )
+
+        return suspender_monitor_puerto(port)
+    except Exception:
+        return None
+
+
+def _reanudar_monitor(snapshot) -> None:
+    if not snapshot:
+        return
+    try:
+        from herramientas_backend.controllers.monitor_serie import (
+            reanudar_monitor_puerto,
+        )
+
+        reanudar_monitor_puerto(snapshot)
+    except Exception:
+        pass
+
+
 def listar_puertos() -> JSONResponse:
     """Lista los puertos seriales USB detectados por pyserial."""
     try:
@@ -100,6 +124,7 @@ def verificar_conexion(port: str) -> JSONResponse:
                 "message": "El puerto esta en uso (flasheo o verificacion en curso).",
             },
         )
+    snap_monitor = _suspender_monitor(puerto)
     try:
         res = run_esptool(
             ["--port", puerto, "--baud", "115200", "read_mac"], timeout_s=20.0
@@ -120,6 +145,7 @@ def verificar_conexion(port: str) -> JSONResponse:
             },
         )
     finally:
+        _reanudar_monitor(snap_monitor)
         release_port(puerto)
 
 
@@ -252,6 +278,7 @@ def _ejecutar_flasheo_core(
         }
     )
 
+    snap_monitor = _suspender_monitor(port)
     try:
         res = run_idf(
             ["-p", port, "-b", str(baud), "flash"], cwd=dir_path, on_line=on_line
@@ -289,6 +316,7 @@ def _ejecutar_flasheo_core(
         _publicar_menu_log(f"[{project_name}] {msg}", "ERROR")
         return False
     finally:
+        _reanudar_monitor(snap_monitor)
         release_project(project_name)
         release_port(port)
 

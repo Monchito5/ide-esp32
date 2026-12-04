@@ -1,0 +1,30 @@
+services:
+  ide-esp32:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ide-esp32-portable
+    ports:
+      - "8765:8765"
+    environment:
+      API_HOST: "0.0.0.0"
+      API_PORT: "8765"
+      IDE_RELOAD: "0"
+      IDE_STATIC_DIR: "/app/dist/web"
+      LOG_LEVEL: "INFO"
+    volumes:
+      - ide_datos:/app/datos
+    # En Linux o WSL2 con USBIPD, descomenta la linea siguiente para pasar la placa ESP32 fisica:
+    # devices:
+    #   - "/dev/ttyUSB0:/dev/ttyUSB0"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/api/v1/salud"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  ide_datos:
+    driver: local

@@ -173,6 +173,7 @@ class _VistaCompiladorState extends State<VistaCompilador>
         files: [
           {'name': nombreArchivo, 'content': _ws.codigoActual},
         ],
+        cancelPrevious: true,
       );
       if (!mounted) return;
       final rawDiags =
@@ -209,6 +210,13 @@ class _VistaCompiladorState extends State<VistaCompilador>
       );
       final proyectos = await _api.listarProyectos();
       if (mounted) setState(() => _proyectos = proyectos);
+    } on TimeoutException catch (e) {
+      unawaited(_api.cancelarCompilacion(projectName: nombreProj));
+      _agregarLog(
+        'Tiempo de espera agotado al compilar ($nombreProj): ${e.message ?? 'Future not completed'}. Compilación cancelada.',
+      );
+    } catch (e) {
+      _agregarLog('Error de compilación: $e');
     } finally {
       if (mounted) setState(() => _compilando = false);
     }
@@ -235,6 +243,8 @@ class _VistaCompiladorState extends State<VistaCompilador>
           puerto: _puertoSeleccionado,
         );
       }
+    } catch (e) {
+      _agregarLog('Error sondeando placa: $e');
     } finally {
       if (mounted) setState(() => _verificandoChip = false);
     }

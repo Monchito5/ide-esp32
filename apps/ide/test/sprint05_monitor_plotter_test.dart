@@ -115,4 +115,52 @@ void main() {
     expect(find.byKey(const Key('plotter_canal_hum')), findsOneWidget);
     expect(find.byKey(const Key('plotter_canal_volt')), findsOneWidget);
   });
+
+  testWidgets(
+      'Sprint 5: Plotter cambia automaticamente entre placa fisica y simulacion en vivo',
+      (WidgetTester tester) async {
+    final espacio = EstadoEspacioTrabajoIde();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PanelPlotterSerie(
+            apiBase: 'http://127.0.0.1:59999/api/v1',
+            puertoFisico: 'COM3',
+            modoSimulacion: false,
+            espacioTrabajo: espacio,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('plotter_badge_fuente')), findsOneWidget);
+    expect(find.text('Placa física (COM3)'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PanelPlotterSerie(
+            apiBase: 'http://127.0.0.1:59999/api/v1',
+            puertoFisico: null,
+            modoSimulacion: true,
+            espacioTrabajo: espacio,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Simulación en espera'), findsOneWidget);
+
+    espacio.actualizarEstadoSimulacion(true);
+    espacio.publicarMuestraSimulacion({'temp': 27.5, 'volt': 3.31});
+    await tester.pump();
+
+    expect(find.text('Modo Simulación'), findsOneWidget);
+    expect(find.byKey(const Key('plotter_canal_temp')), findsOneWidget);
+    expect(find.byKey(const Key('plotter_canal_volt')), findsOneWidget);
+
+    espacio.actualizarEstadoSimulacion(false, notificar: false);
+    espacio.dispose();
+  });
 }

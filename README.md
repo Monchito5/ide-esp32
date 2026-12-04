@@ -25,6 +25,8 @@ No hay más entry points. Los módulos se registran dentro de estos dos.
 
 ## Instalación Rápida
 
+Consulta la guía completa de despliegue (Ejecutable Windows `IDE-ESP32.exe`, Docker portable e instalación desde código fuente) en **[docs/INSTALACION_Y_DESPLIEGUE.md](docs/INSTALACION_Y_DESPLIEGUE.md)**.
+
 1. Entorno virtual (raíz):
    ```bash
    cd ide-esp32

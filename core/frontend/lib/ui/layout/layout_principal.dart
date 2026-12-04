@@ -396,6 +396,7 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
               'target': _targetIdfSeleccionado,
               'filename': nombreArchivo,
               'projectName': nombreProyecto,
+              'cancelPrevious': true,
               if (ws.rutaProyecto != null) 'projectPath': ws.rutaProyecto,
             }),
           )
@@ -517,6 +518,18 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
           'Error del servidor (HTTP ${resp.statusCode}): ${resp.body}',
         );
       }
+    } on TimeoutException {
+      unawaited(
+        http
+            .post(
+              Uri.parse('$_apiBase/compilador/compile/cancel'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'projectName': nombreProyecto}),
+            )
+            .timeout(const Duration(seconds: 2))
+            .catchError((_) => http.Response('', 200)),
+      );
+      _agregarLog('ERROR: Tiempo de espera agotado al compilar.');
     } catch (_) {
       exito = _compilarLocalmente(ws, codigo, nombreArchivo);
     } finally {
@@ -618,6 +631,9 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
             d['message']?.toString() ??
                 (d['success'] == true ? 'Código cargado' : 'Error al cargar.'),
           );
+          if (d['success'] == true) {
+            unawaited(_conectarYMostrarSalidaFisicaPostFlash());
+          }
         } else {
           setState(() {
             _estadoIde = 'Subiendo ($stage${prog != null ? " $prog%" : ""})';
@@ -631,6 +647,54 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
     } finally {
       _consultandoFlashShell = false;
     }
+  }
+
+  Future<void> _conectarYMostrarSalidaFisicaPostFlash() async {
+    if (!mounted ||
+        _puertoSeleccionado == 'No detectado' ||
+        _puertoSeleccionado == 'Buscando...') {
+      return;
+    }
+    try {
+      await http
+          .post(
+            Uri.parse('$_apiBase/herramientas/monitor-serie/conectar'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'puerto': _puertoSeleccionado,
+              'baudrate': 115200,
+              'modo': 'fisico',
+              'auto_reconectar': true,
+            }),
+          )
+          .timeout(const Duration(seconds: 3));
+      await Future.delayed(const Duration(milliseconds: 600));
+      if (!mounted) return;
+      final evResp = await http
+          .get(
+            Uri.parse(
+              '$_apiBase/herramientas/monitor-serie/eventos?limite=15',
+            ),
+          )
+          .timeout(const Duration(seconds: 2));
+      if (!mounted || evResp.statusCode != 200) return;
+      final data = jsonDecode(evResp.body) as Map<String, dynamic>;
+      final eventos = (data['eventos'] as List?) ?? const [];
+      final lineasRx = <String>[];
+      for (final item in eventos) {
+        if (item is Map && item['direccion'] == 'RX') {
+          final l = item['linea']?.toString().trim() ?? '';
+          if (l.isNotEmpty) lineasRx.add(l);
+        }
+      }
+      if (lineasRx.isNotEmpty) {
+        _imprimirSalidaPrograma(
+          lineasRx.length > 6
+              ? lineasRx.sublist(lineasRx.length - 6)
+              : lineasRx,
+        );
+      }
+    } catch (_) {}
   }
 
   Future<void> _ejecutarSimulacionCircuito() async {
@@ -747,6 +811,10 @@ class _LayoutPrincipalState extends State<LayoutPrincipal> {
       case 3:
         return PanelPlotterSerie(
           apiBase: _apiBase,
+          puertoFisico: _puertoSeleccionado,
+          modoSimulacion: esSimulacion,
+          espacioTrabajo: estadoEspacioTrabajoGlobal,
+          iniciarEnVivo: true,
           onLogIde: _agregarLog,
         );
       case 4:

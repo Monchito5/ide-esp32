@@ -1,12 +1,15 @@
 # Archivo: core/backend/ide_core/config/setup.py
 """Arranque del IDE (patron AppConfig)."""
 
+import os
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from ide_core.config.constants import (
     DIRECTORIO_MONOREPO,
@@ -74,17 +77,36 @@ class AppConfig:
         )
         aplicacion.include_router(configurar_rutas_base())
         registrar_modulos(aplicacion)
+
+        static_env = os.environ.get("IDE_STATIC_DIR", "").strip()
+        static_dir = (
+            Path(static_env) if static_env else (DIRECTORIO_MONOREPO / "dist" / "web")
+        )
+        if static_dir.is_dir() and (static_dir / "index.html").is_file():
+            aplicacion.mount(
+                "/",
+                StaticFiles(directory=str(static_dir), html=True),
+                name="ide_frontend",
+            )
         return aplicacion
 
     @classmethod
     def iniciar_app(cls, recargar: bool = False) -> None:
         """Inicia el servidor uvicorn."""
-        uvicorn.run(
-            "ide_core.config.setup:app_instancia",
-            host=HOST_API,
-            port=PUERTO_API,
-            reload=recargar,
-        )
+        kwargs: dict = {
+            "host": HOST_API,
+            "port": PUERTO_API,
+            "reload": recargar,
+        }
+        if recargar:
+            kwargs["reload_excludes"] = [
+                "datos/*",
+                "**/build/*",
+                "venv/*",
+                ".venv/*",
+                "dist/*",
+            ]
+        uvicorn.run("ide_core.config.setup:app_instancia", **kwargs)
 
 
 app = AppConfig()
